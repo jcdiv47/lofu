@@ -15,8 +15,12 @@
       "!**/.wxt",
       "!**/.nsh",
       "!**/.build",
+      "!**/.swiftpm",
+      "!**/*.xcassets",
       "!apps/ios/build",
       "!apps/ios/*.xcodeproj",
+      "!apps/macos/build",
+      "!apps/macos/*.xcodeproj",
       "!apps/reader/e2e/apps/target.ts",
       "!apps/reader/e2e/apps/library.test.tsx"
     ]

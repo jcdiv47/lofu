@@ -1,0 +1,58 @@
+# The lofu macOS app (SwiftUI + AppKit). Generate the Xcode project with
+# `xcodegen` here; the project is not checked in (see README.md).
+name: Lofu
+options:
+  bundleIdPrefix: app.lofu
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+packages:
+  LofuCore:
+    path: Packages/LofuCore
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Lofu:
+    type: application
+    platform: macOS
+    sources:
+      - path: Lofu
+        excludes: ["Info.plist"]
+    dependencies:
+      - package: LofuCore
+    settings:
+      base:
+        PRODUCT_NAME: lofu
+        PRODUCT_BUNDLE_IDENTIFIER: app.lofu.mac
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: lofu
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        INFOPLIST_KEY_NSHumanReadableCopyright: ""
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_ENTITLEMENTS: Lofu/Lofu.entitlements
+        # Ad hoc for local builds; set a team (DEVELOPMENT_TEAM) to sign for real.
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        ENABLE_HARDENED_RUNTIME: YES
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        SWIFT_APPROACHABLE_CONCURRENCY: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: YES
+        DEAD_CODE_STRIPPING: YES
+schemes:
+  Lofu:
+    build:
+      targets:
+        Lofu: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - package: LofuCore/LofuCoreTests
+    archive:
+      config: Release
