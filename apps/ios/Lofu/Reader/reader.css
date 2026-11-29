@@ -1,0 +1,234 @@
+/* The reader's page: lofu's warm paper and serif type (apps/reader/lib/look.ts),
+   light and dark, sized by Dynamic Type through -apple-system-body. */
+:root {
+  color-scheme: light dark;
+  --paper: #f3ece0;
+  --card: #fbf8f2;
+  --ink: #1f1b16;
+  --ink-soft: #5d554a;
+  --ink-faint: #968c7d;
+  --rule: #d8cdbb;
+  --stamp: #c2412d;
+  --tag: #3d7262;
+  --highlight: #f2d37a;
+  --code: #e9e0d0;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #1b1915;
+    --card: #24211c;
+    --ink: #ece4d6;
+    --ink-soft: #b3a998;
+    --ink-faint: #7d7567;
+    --rule: #39332b;
+    --stamp: #f0694f;
+    --tag: #82b8a6;
+    --highlight: #6e5a24;
+    --code: #24211c;
+  }
+  #content img.formula.ink-light {
+    display: none;
+  }
+}
+@media (prefers-color-scheme: light) {
+  #content img.formula.ink-dark {
+    display: none;
+  }
+}
+html {
+  -webkit-text-size-adjust: none;
+  background: var(--paper);
+}
+body {
+  /* biome-ignore lint/a11y/useGenericFontNames: the system text style carries Dynamic Type; font-family follows */
+  font: -apple-system-body;
+  font-family: "New York", ui-serif, Georgia, serif;
+  font-size: 112%;
+  line-height: 1.62;
+  color: var(--ink);
+  background: var(--paper);
+  margin: 0;
+  padding: 12px 22px 96px;
+  word-wrap: break-word;
+  opacity: 0;
+  transition: opacity 150ms ease-out;
+  -webkit-tap-highlight-color: transparent;
+}
+body.ready {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  body {
+    transition: none;
+  }
+}
+article {
+  max-width: 40em;
+  margin: 0 auto;
+}
+header.lofu {
+  margin: 0 0 1.6em;
+}
+header.lofu .site {
+  /* biome-ignore lint/a11y/useGenericFontNames: the system text style carries Dynamic Type; font-family follows */
+  font: -apple-system-caption1;
+  font-family: system-ui, -apple-system, sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--stamp);
+  font-weight: 600;
+}
+header.lofu h1.title {
+  font-size: 1.6em;
+  line-height: 1.2;
+  margin: 0.3em 0 0.25em;
+  font-weight: 700;
+}
+header.lofu .meta {
+  /* biome-ignore lint/a11y/useGenericFontNames: the system text style carries Dynamic Type; font-family follows */
+  font: -apple-system-footnote;
+  font-family: system-ui, -apple-system, sans-serif;
+  color: var(--ink-faint);
+}
+header.lofu .tags {
+  color: var(--tag);
+}
+aside.note {
+  margin: 1em 0 0;
+  padding: 0.7em 1em;
+  border-left: 3px solid var(--stamp);
+  background: var(--card);
+  border-radius: 6px;
+  font-style: italic;
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+}
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  line-height: 1.25;
+  margin: 1.6em 0 0.5em;
+}
+#content h1 {
+  font-size: 1.45em;
+}
+#content h2 {
+  font-size: 1.28em;
+}
+#content h3 {
+  font-size: 1.12em;
+}
+p,
+ul,
+ol,
+blockquote,
+pre,
+.table,
+figure {
+  margin: 0 0 1em;
+}
+a {
+  color: var(--stamp);
+  text-decoration-color: color-mix(in srgb, var(--stamp) 45%, transparent);
+  text-underline-offset: 2px;
+}
+img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+  display: block;
+  margin: 1.2em auto;
+}
+img.formula {
+  display: inline;
+  margin: 0;
+  border-radius: 0;
+  max-width: none;
+}
+.math.display {
+  text-align: center;
+  overflow-x: auto;
+  margin: 1em 0;
+}
+.math.display img.formula {
+  display: inline-block;
+}
+code,
+pre {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.86em;
+}
+code {
+  background: var(--code);
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+}
+code.tex {
+  font-style: italic;
+}
+pre {
+  background: var(--code);
+  padding: 0.9em 1em;
+  border-radius: 8px;
+  overflow-x: auto;
+  line-height: 1.45;
+}
+pre code {
+  background: none;
+  padding: 0;
+  font-size: 1em;
+}
+blockquote {
+  margin-left: 0;
+  padding-left: 1em;
+  border-left: 3px solid var(--rule);
+  color: var(--ink-soft);
+}
+hr {
+  border: none;
+  border-top: 1px solid var(--rule);
+  margin: 2em 0;
+}
+.table {
+  overflow-x: auto;
+}
+table {
+  border-collapse: collapse;
+  font-size: 0.9em;
+  min-width: 100%;
+}
+th,
+td {
+  border: 1px solid var(--rule);
+  padding: 0.4em 0.6em;
+  text-align: left;
+  vertical-align: top;
+}
+th {
+  background: var(--card);
+}
+sup.fnref a {
+  text-decoration: none;
+  font-family: system-ui, sans-serif;
+  font-size: 0.75em;
+  padding: 0 0.15em;
+}
+.footnotes {
+  font-size: 0.88em;
+  color: var(--ink-soft);
+}
+li > input[type="checkbox"] {
+  margin-right: 0.4em;
+}
+mark.lofu-hl {
+  background: var(--highlight);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0.05em 0;
+}
+::selection {
+  background: color-mix(in srgb, var(--stamp) 28%, transparent);
+}
