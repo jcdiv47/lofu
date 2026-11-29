@@ -283,8 +283,12 @@ struct BookmarkCard: View {
     let show = { (f: ShowField) in app.prefs.shows(.cards, f) }
     VStack(alignment: .leading, spacing: 0) {
       if show(.cover), let cover = app.library.coverURL(b) {
+        // Height follows the card's width. Without fixedSize the VStack hands
+        // the cover a share of the row's height, and `.fit` then narrows the
+        // picture to keep 16:10, leaving bands on both sides.
         CoverImage(url: cover, domain: b.domain)
           .aspectRatio(16 / 10, contentMode: .fit)
+          .fixedSize(horizontal: false, vertical: true)
           .frame(maxWidth: .infinity)
       }
       VStack(alignment: .leading, spacing: 6) {
