@@ -280,7 +280,11 @@ final class AppModel {
     if b.trashed {
       confirm = .deleteForever(b.id)
     } else {
-      if path.contains(where: { if case .reader(let id) = $0 { return id == b.id }; return false }) { path = [] }
+      if path.contains(where: {
+        switch $0 {
+        case .reader(let id), .original(let id): id == b.id
+        }
+      }) { path = [] }
       run { try await self.library.trash(b.id) }
     }
   }

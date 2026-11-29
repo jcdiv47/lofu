@@ -125,7 +125,7 @@ final class AssetSchemeHandler: NSObject, WKURLSchemeHandler {
   /// The page for a bookmark id.
   var page: (String) -> String? = { _ in nil }
   weak var app: AppModel?
-  private var stopped = Set<ObjectIdentifier>()
+  private var active = Set<ObjectIdentifier>()
 
   func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
     guard let url = task.request.url, let host = url.host() else { return fail(task) }
@@ -148,18 +148,21 @@ final class AssetSchemeHandler: NSObject, WKURLSchemeHandler {
       if let (data, mime) = MainActor.assumeIsolated({ app.cache.picture(id, remote) }) {
         return respond(task, url, data, mime)
       }
-      guard let api = MainActor.assumeIsolated({ app.library.api }), let remoteURL = URL(string: remote) else {
+      guard let api = MainActor.assumeIsolated({ app.library.api }), let remoteURL = URL(string: remote),
+        ["http", "https"].contains(remoteURL.scheme?.lowercased() ?? "")
+      else {
         return fail(task)
       }
       let key = ObjectIdentifier(task)
+      active.insert(key)
       Task { @MainActor in
         do {
           let (data, _) = try await api.download(remoteURL)
           app.cache.storePicture(id, remote, data)
-          guard !self.stopped.contains(key) else { return }
+          guard self.active.remove(key) != nil else { return }
           self.respond(task, url, data, ArticleCache.mime(of: data))
         } catch {
-          guard !self.stopped.contains(key) else { return }
+          guard self.active.remove(key) != nil else { return }
           self.fail(task)
         }
       }
@@ -169,7 +172,7 @@ final class AssetSchemeHandler: NSObject, WKURLSchemeHandler {
   }
 
   func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {
-    stopped.insert(ObjectIdentifier(task))
+    active.remove(ObjectIdentifier(task))
   }
 
   private func respond(_ task: any WKURLSchemeTask, _ url: URL, _ data: Data, _ mime: String) {

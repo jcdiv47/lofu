@@ -50,7 +50,8 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate {
     decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
   ) {
     if let u = action.request.url, let s = u.scheme?.lowercased(), !["http", "https", "about", "data", "blob"].contains(s) {
-      NSWorkspace.shared.open(u)
+      // Only open external handlers on explicit link clicks (never automatic redirects or file://).
+      if action.navigationType == .linkActivated && s == "mailto" { NSWorkspace.shared.open(u) }
       return decisionHandler(.cancel)
     }
     decisionHandler(.allow)

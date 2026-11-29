@@ -37,7 +37,7 @@ final class ReaderModel {
     bridge.onReady = { [weak self] in self?.pageLoaded() }
     bridge.onMessage = { [weak self] m in self?.received(m) }
     bridge.onLink = { url in
-      if url.scheme == "http" || url.scheme == "https" { NSWorkspace.shared.open(url) }
+      if ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") { NSWorkspace.shared.open(url) }
     }
     bridge.webView.onHighlight = { [weak self] in self?.highlightSelection() }
   }
