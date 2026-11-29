@@ -1,0 +1,154 @@
+import LofuCore
+import SwiftUI
+import UIKit
+import WebKit
+
+/// The page in the app (screens/Browser.tsx): back, forward, reload and
+/// Safari on a bar of glass along the bottom, the bookmark's menu in the
+/// header. A page that tries to hand the reader to its app (`zhihu://…`)
+/// stays where it is; that refusal isn't shown as an error.
+@MainActor @Observable
+final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate {
+  var canGoBack = false
+  var canGoForward = false
+  var loading = false
+  var progress = 0.0
+  var title = ""
+  var error: String?
+  @ObservationIgnored var webView: WKWebView?
+  @ObservationIgnored private var observers: [NSKeyValueObservation] = []
+
+  func make(_ url: URL) -> WKWebView {
+    if let webView { return webView }
+    let config = WKWebViewConfiguration()
+    config.allowsInlineMediaPlayback = true
+    let web = WKWebView(frame: .zero, configuration: config)
+    web.allowsBackForwardNavigationGestures = true
+    web.navigationDelegate = self
+    web.uiDelegate = self
+    web.backgroundColor = Look.paperUI
+    observers = [
+      web.observe(\.canGoBack) { [weak self] w, _ in Task { @MainActor in self?.canGoBack = w.canGoBack } },
+      web.observe(\.canGoForward) { [weak self] w, _ in Task { @MainActor in self?.canGoForward = w.canGoForward } },
+      web.observe(\.isLoading) { [weak self] w, _ in Task { @MainActor in self?.loading = w.isLoading } },
+      web.observe(\.estimatedProgress) { [weak self] w, _ in Task { @MainActor in self?.progress = w.estimatedProgress } },
+      web.observe(\.title) { [weak self] w, _ in Task { @MainActor in self?.title = w.title ?? "" } },
+    ]
+    web.load(URLRequest(url: url))
+    webView = web
+    return web
+  }
+
+  func webView(
+    _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+    decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
+  ) {
+    let scheme = action.request.url?.scheme?.lowercased() ?? ""
+    // Web pages only: an app's own scheme (zhihu://, weixin://) is ignored quietly.
+    decisionHandler(["http", "https", "about", "blob", "data"].contains(scheme) ? .allow : .cancel)
+  }
+
+  func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { error = nil }
+
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
+    report(error)
+  }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { report(error) }
+
+  private func report(_ error: any Error) {
+    let e = error as NSError
+    // Cancelled, or interrupted by a refused navigation (an app's scheme): not a failure.
+    if e.code == NSURLErrorCancelled || (e.domain == "WebKitErrorDomain" && e.code == 102) { return }
+    self.error = e.localizedDescription
+  }
+
+  /// Links that open a new window load here.
+  func webView(
+    _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+    for action: WKNavigationAction, windowFeatures: WKWindowFeatures
+  ) -> WKWebView? {
+    if action.targetFrame == nil { webView.load(action.request) }
+    return nil
+  }
+}
+
+struct BrowserContainer: UIViewRepresentable {
+  let browser: BrowserModel
+  let url: URL
+  func makeUIView(context: Context) -> WKWebView { browser.make(url) }
+  func updateUIView(_ view: WKWebView, context: Context) {}
+}
+
+struct BrowserView: View {
+  let bookmarkId: String
+  @Environment(AppModel.self) private var model
+  @Environment(\.dismiss) private var dismiss
+  @State private var browser = BrowserModel()
+
+  var body: some View {
+    let b = model.library.bookmark(bookmarkId)
+    Group {
+      if let b, let url = URL(string: b.url) {
+        BrowserContainer(browser: browser, url: url)
+          .ignoresSafeArea(edges: .bottom)
+          .overlay(alignment: .top) {
+            if browser.loading {
+              ProgressView(value: browser.progress).progressViewStyle(.linear).tint(Look.stamp)
+            }
+          }
+          .overlay {
+            if let e = browser.error {
+              ContentUnavailableView {
+                Label("Can't Open the Page", systemImage: "exclamationmark.triangle")
+              } description: {
+                Text(e)
+              } actions: {
+                Button("Try Again") { browser.webView?.reload() }
+              }
+              .background(Look.paper)
+            }
+          }
+      } else {
+        ContentUnavailableView("This bookmark is gone.", systemImage: "questionmark")
+      }
+    }
+    .navigationTitle(browser.title.isEmpty ? (b?.site ?? "") : browser.title)
+    .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      if let b {
+        ToolbarItem(placement: .topBarTrailing) {
+          Menu {
+            BookmarkMenu(bookmark: b, place: .web) { dismiss() }
+          } label: {
+            Image(systemName: "ellipsis")
+          }
+          .accessibilityLabel("More")
+        }
+        ToolbarItemGroup(placement: .bottomBar) {
+          Button { browser.webView?.goBack() } label: { Image(systemName: "chevron.backward") }
+            .disabled(!browser.canGoBack)
+            .accessibilityLabel("Back")
+          Spacer()
+          Button { browser.webView?.goForward() } label: { Image(systemName: "chevron.forward") }
+            .disabled(!browser.canGoForward)
+            .accessibilityLabel("Forward")
+          Spacer()
+          Button {
+            if browser.loading { browser.webView?.stopLoading() } else { browser.webView?.reload() }
+          } label: {
+            Image(systemName: browser.loading ? "xmark" : "arrow.clockwise")
+          }
+          .accessibilityLabel(browser.loading ? "Stop" : "Reload")
+          Spacer()
+          Button {
+            if let u = browser.webView?.url ?? URL(string: b.url) { UIApplication.shared.open(u) }
+          } label: {
+            Image(systemName: "safari")
+          }
+          .accessibilityLabel("Open in Safari")
+        }
+      }
+    }
+  }
+}
