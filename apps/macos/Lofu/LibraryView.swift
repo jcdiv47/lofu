@@ -55,16 +55,25 @@ struct LibraryToolbar: ToolbarContent {
       ViewMenu()
       SortMenu()
       FilterMenu()
-      Button {
-        app.sheet = .add
-      } label: {
-        Label("Add Bookmark", systemImage: "plus")
-      }
-      .help("New Bookmark (⌘N)")
-      .prominentGlassButton()
-      // Round: without it the glass style draws a capsule as wide as the item.
-      .buttonBorderShape(.circle)
     }
+    if #available(macOS 26.0, *) {
+      // The button is its own glass circle; the toolbar's shared glass
+      // behind it would draw a second one.
+      ToolbarItem(placement: .primaryAction) { addButton }.sharedBackgroundVisibility(.hidden)
+    } else {
+      ToolbarItem(placement: .primaryAction) { addButton }
+    }
+  }
+
+  private var addButton: some View {
+    Button {
+      app.sheet = .add
+    } label: {
+      Label("Add Bookmark", systemImage: "plus")
+    }
+    .help("New Bookmark (⌘N)")
+    .prominentGlassButton()
+    .buttonBorderShape(.circle)
   }
 }
 
