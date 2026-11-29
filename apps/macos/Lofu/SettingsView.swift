@@ -41,6 +41,11 @@ struct ConnectionSettings: View {
         Section {
           LabeledContent("Library", value: "\(app.library.counts.all) bookmarks, \(app.library.collections.count) collections")
           LabeledContent("Waiting to send", value: "\(app.library.outbox.count)")
+          LabeledContent("Last synced") {
+            TimelineView(.periodic(from: .now, by: 15)) { _ in
+              Text(syncStatus).foregroundStyle(app.library.syncError != nil ? Palette.stamp : .secondary)
+            }
+          }
           HStack {
             Button("Sync Now") { app.syncNow() }
             Spacer()
@@ -53,6 +58,19 @@ struct ConnectionSettings: View {
     .onAppear {
       server = app.config?.server ?? ""
       token = app.config?.token ?? ""
+    }
+  }
+
+  private var syncStatus: String {
+    let lib = app.library
+    if lib.syncing { return "Syncing…" }
+    let when = lib.lastSynced.map { $0.formatted(.relative(presentation: .named)) }
+    let problem = lib.offline ? "Offline" : lib.syncError
+    switch (problem, when) {
+    case let (p?, w?): return "\(p) · last \(w)"
+    case let (p?, nil): return p
+    case let (nil, w?): return w
+    case (nil, nil): return "Not yet"
     }
   }
 
