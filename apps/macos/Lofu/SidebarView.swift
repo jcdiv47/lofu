@@ -51,6 +51,7 @@ struct SidebarView: View {
           .buttonStyle(.borderless)
           .help("New Collection (⇧⌘N)")
           .accessibilityLabel("New Collection")
+          .padding(.trailing, 8)
         }
       }
 
@@ -77,7 +78,7 @@ struct SidebarView: View {
     }
     .listStyle(.sidebar)
     .scrollContentBackground(.hidden)
-    .safeAreaInset(edge: .bottom) { SyncFooter() }
+    .bottomBar { SyncFooter() }
     .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
   }
 

@@ -105,12 +105,26 @@ extension View {
     }
   }
 
+  /// A round, filled button (the toolbar's `+`). Without `.circle` the glass
+  /// style draws a capsule as wide as the toolbar item.
   @ViewBuilder
   func prominentGlassButton() -> some View {
     if #available(macOS 26.0, *) {
-      self.buttonStyle(.glassProminent)
+      self.buttonStyle(.glassProminent).buttonBorderShape(.circle)
     } else {
-      self.buttonStyle(.borderedProminent)
+      self.buttonStyle(.borderedProminent).buttonBorderShape(.circle)
+    }
+  }
+
+  /// A bar pinned to the bottom of a scroll view that content scrolls under
+  /// without showing through: the system's hard scroll edge on macOS 26, a
+  /// material before.
+  @ViewBuilder
+  func bottomBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
+    if #available(macOS 26.0, *) {
+      self.safeAreaBar(edge: .bottom, spacing: 0, content: bar).scrollEdgeEffectStyle(.hard, for: .bottom)
+    } else {
+      self.safeAreaInset(edge: .bottom, spacing: 0) { bar().background(.bar) }
     }
   }
 }
