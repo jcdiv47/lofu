@@ -14,7 +14,16 @@ final class ShareViewController: UIViewController {
     super.viewDidLoad()
     view.backgroundColor = UIColor(ShareLook.paper)
     let card = UIHostingController(
-      rootView: ShareCard(model: model, close: { [weak self] in self?.close() }))
+      rootView: ShareCard(
+        model: model,
+        retry: { [weak self] in
+          guard let self else { return }
+          Task {
+            await self.model.retry()
+            await self.finishIfSaved()
+          }
+        },
+        close: { [weak self] in self?.close() }))
     card.view.backgroundColor = .clear
     addChild(card)
     card.view.frame = view.bounds
@@ -25,12 +34,15 @@ final class ShareViewController: UIViewController {
     let items = extensionContext?.inputItems.compactMap { $0 as? NSExtensionItem } ?? []
     Task {
       await model.save(items)
-      if case .saved = model.state {
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-        try? await Task.sleep(for: .seconds(1.2))
-        close()
-      }
+      await finishIfSaved()
     }
+  }
+
+  private func finishIfSaved() async {
+    guard case .saved = model.state else { return }
+    UINotificationFeedbackGenerator().notificationOccurred(.success)
+    try? await Task.sleep(for: .seconds(1.2))
+    close()
   }
 
   private var closed = false
@@ -142,6 +154,7 @@ enum ShareLook {
 
 struct ShareCard: View {
   let model: ShareModel
+  let retry: () -> Void
   let close: () -> Void
 
   var body: some View {
@@ -177,9 +190,7 @@ struct ShareCard: View {
       Spacer()
 
       if isFailed {
-        Button {
-          Task { await model.retry() }
-        } label: {
+        Button(action: retry) {
           Text("Try again")
             .font(.headline)
             .frame(maxWidth: .infinity, minHeight: 50)

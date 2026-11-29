@@ -7,13 +7,13 @@ import WebKit
 /// from the device's copy, or fetched once and kept, so the article reads offline.
 final class AssetSchemeHandler: NSObject, WKURLSchemeHandler {
   let files: ArticleFiles
-  private var stopped = Set<ObjectIdentifier>()
+  private var active = Set<ObjectIdentifier>()
 
   init(files: ArticleFiles) { self.files = files }
 
   func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
     guard let url = task.request.url, url.host() == "picture", let remote = ReaderDocument.remote(of: url),
-      let source = URL(string: remote)
+      let source = URL(string: remote), ["http", "https"].contains(source.scheme?.lowercased() ?? "")
     else {
       task.didFailWithError(URLError(.badURL))
       return
@@ -24,25 +24,26 @@ final class AssetSchemeHandler: NSObject, WKURLSchemeHandler {
       return
     }
     let key = ObjectIdentifier(task)
+    active.insert(key)
     let files = self.files
     Task { @MainActor in
       do {
         let (data, res) = try await URLSession.shared.data(from: source)
         let type = (res as? HTTPURLResponse)?.value(forHTTPHeaderField: "content-type") ?? ArticleFiles.sniff(data)
-        guard !self.stopped.contains(key) else { return }
+        guard self.active.remove(key) != nil else { return }
         if (res as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false, type.hasPrefix("image/") {
           files.keepPicture(id, url: remote, data: data, type: type)
         }
         self.respond(task, url: url, data: data, type: type)
       } catch {
-        guard !self.stopped.contains(key) else { return }
+        guard self.active.remove(key) != nil else { return }
         task.didFailWithError(error)
       }
     }
   }
 
   func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {
-    stopped.insert(ObjectIdentifier(task))
+    active.remove(ObjectIdentifier(task))
   }
 
   private func respond(_ task: any WKURLSchemeTask, url: URL, data: Data, type: String) {
@@ -129,6 +130,12 @@ final class ReaderModel: NSObject, WKScriptMessageHandler, WKNavigationDelegate 
     #endif
     webView = web
     return web
+  }
+
+  func reload(_ id: String, model: AppModel) async {
+    started = false
+    phase = .loading
+    await load(id, model: model)
   }
 
   func load(_ id: String, model: AppModel) async {
@@ -238,7 +245,7 @@ final class ReaderModel: NSObject, WKScriptMessageHandler, WKNavigationDelegate 
     _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
     decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
   ) {
-    let scheme = action.request.url?.scheme ?? ""
+    let scheme = action.request.url?.scheme?.lowercased() ?? ""
     if action.navigationType == .other, scheme == ReaderDocument.scheme || scheme == "about" {
       decisionHandler(.allow)
     } else {
@@ -266,7 +273,9 @@ final class ReaderModel: NSObject, WKScriptMessageHandler, WKNavigationDelegate 
     case "tap":
       if let id = m["id"] as? String { tapped = highlights.first { $0.id == id } }
     case "link":
-      if let s = m["href"] as? String, let u = URL(string: s), ["http", "https", "mailto"].contains(u.scheme ?? "") {
+      if let s = m["href"] as? String, let u = URL(string: s),
+        ["http", "https", "mailto"].contains(u.scheme?.lowercased() ?? "")
+      {
         UIApplication.shared.open(u)
       }
     case "highlight":
@@ -340,6 +349,11 @@ struct ReaderView: View {
     .navigationBarTitleDisplayMode(.inline)
     .toolbar { if let b { toolbar(b) } }
     .task { await reader.load(bookmarkId, model: model) }
+    .onChange(of: b?.contentStatus) { _, status in
+      if status == .ok, reader.phase != .ready {
+        Task { await reader.reload(bookmarkId, model: model) }
+      }
+    }
     .onDisappear { reader.saveProgress() }
     .confirmationDialog(
       "Highlight", isPresented: Binding(get: { reader.tapped != nil }, set: { if !$0 { reader.tapped = nil } }),
@@ -405,13 +419,19 @@ struct ReaderView: View {
     } actions: {
       Button {
         retrying = true
-        model.run {
-          try await model.library.refetch(bookmarkId)
-          retrying = false
+        Task {
+          defer { retrying = false }
+          do {
+            try await model.library.refetch(bookmarkId)
+            await reader.reload(bookmarkId, model: model)
+          } catch {
+            model.alert = error.localizedDescription
+          }
         }
       } label: {
         if retrying { ProgressView() } else { Text("Try Reading It Again") }
       }
+      .disabled(retrying)
       .buttonStyle(.borderedProminent)
       Button("Open Original") { model.push(.web(bookmarkId)) }
     }
