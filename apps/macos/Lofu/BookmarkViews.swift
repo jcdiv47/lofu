@@ -66,26 +66,39 @@ struct CoverImage: View {
   var fit = false
 
   var body: some View {
-    ZStack {
-      Palette.paperDeep
-      if let url {
-        AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.15))) { phase in
-          switch phase {
-          case .success(let img):
-            if fit {
-              img.resizable().scaledToFit()
-            } else {
-              img.resizable().scaledToFill()
-            }
-          case .failure: Monogram(domain: domain, size: 28).opacity(0.6)
-          default: Color.clear
-          }
-        }
-      } else {
-        Monogram(domain: domain, size: 28).opacity(0.6)
+    if fit {
+      // The moodboard: the picture's own proportions set the height.
+      ZStack {
+        Palette.paperDeep
+        picture
       }
+    } else {
+      // The frame the caller gives sets the size; a filled picture is laid
+      // over it and cropped, so a wide cover can't widen its card.
+      Palette.paperDeep
+        .overlay { picture }
+        .clipped()
     }
-    .clipped()
+  }
+
+  @ViewBuilder
+  private var picture: some View {
+    if let url {
+      AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.15))) { phase in
+        switch phase {
+        case .success(let img):
+          if fit {
+            img.resizable().scaledToFit()
+          } else {
+            img.resizable().scaledToFill()
+          }
+        case .failure: Monogram(domain: domain, size: 28).opacity(0.6)
+        default: Color.clear
+        }
+      }
+    } else {
+      Monogram(domain: domain, size: 28).opacity(0.6)
+    }
   }
 }
 

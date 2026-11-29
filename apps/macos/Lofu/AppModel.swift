@@ -218,7 +218,8 @@ final class AppModel {
   var sidebarHidden: Bool { columnVisibility == .detailOnly }
 
   func toggleSidebar() {
-    columnVisibility = sidebarHidden ? .all : .detailOnly
+    // Animated like the toolbar's sidebar button, which ⌘B stands in for.
+    withAnimation { columnVisibility = sidebarHidden ? .all : .detailOnly }
     prefs.sidebarHidden = sidebarHidden
   }
 
