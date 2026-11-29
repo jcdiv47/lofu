@@ -41,7 +41,7 @@ struct SidebarView: View {
         }
       } header: {
         HStack {
-          Text("Collections")
+          sectionTitle("Collections")
           Spacer()
           Button {
             app.sheet = .newCollection
@@ -51,12 +51,14 @@ struct SidebarView: View {
           .buttonStyle(.borderless)
           .help("New Collection (⇧⌘N)")
           .accessibilityLabel("New Collection")
-          .padding(.trailing, 8)
+          // Ends where the rows' counts end; any further right and the overlay
+          // scroll bar covers it while the pointer is over the list.
+          .padding(.trailing, 17)
         }
       }
 
       if !lib.tags.isEmpty {
-        Section("Tags") {
+        Section {
           ForEach(lib.tags) { t in
             row(.tag(t.name), t.name, "number", Palette.Glyph.tag)
               .contextMenu {
@@ -65,6 +67,8 @@ struct SidebarView: View {
                 Button("Delete Tag…", role: .destructive) { app.confirm = .deleteTag(t.name) }
               }
           }
+        } header: {
+          sectionTitle("Tags")
         }
       }
 
@@ -80,6 +84,12 @@ struct SidebarView: View {
     .scrollContentBackground(.hidden)
     .bottomBar { SyncFooter() }
     .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
+  }
+
+  /// A section header's title, starting where the rows' icons start (the
+  /// sidebar style puts it 5pt further left).
+  private func sectionTitle(_ title: String) -> some View {
+    Text(title).padding(.leading, 5)
   }
 
   private func row(_ s: Source, _ title: String, _ symbol: String, _ tint: Color) -> some View {
