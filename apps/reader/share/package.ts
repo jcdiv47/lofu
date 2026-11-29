@@ -6,6 +6,13 @@
  * your team and makes its provisioning profile), puts it in the app's
  * `PlugIns/` and signs the app again.
  *
+ * nsh.json's `ios.extensions` (nsh 0.7) would embed and sign it, but isn't
+ * used: `nsh package` and `nsh run --target ios` stop when a listed `.appex`
+ * hasn't been built, the shared Keychain group names the team (which a
+ * checked-in nsh.json can't), each extension then needs a `--profile` of its
+ * own (xcodebuild's automatic one isn't passed on), and nsh signs simulator
+ * apps with their entitlements, which don't launch (below).
+ *
  *   bun share/package.ts ios-simulator [--install]
  *   bun share/package.ts ios --sign "Apple Development: …" --profile <app.lofu.reader's .mobileprovision> [--install --device <udid>]
  *
@@ -105,22 +112,14 @@ writeFileSync(entitlementsXml, entitlementsJson);
 await $`plutil -convert xml1 ${entitlementsXml}`;
 await $`derq query -f xml -i ${entitlementsXml} -o ${entitlementsDer} --raw`;
 
-// The runner and the extension are built for it, and nsh.json's
-// `ios.infoPlist` says so (nsh's default is 15.0, which App Store Connect
-// rejects: ITMS-90208).
-const minimumOS = "17.0";
-
 console.log(`▸ nsh package --target ${target}`);
 const packageArgs = [
   "--id",
   id,
   ...(device ? ["--sign", opts.sign!, "--profile", resolve(opts.profile!)] : []),
 ];
-const env: Record<string, string | undefined> = {
-  ...process.env,
-  // Without it the runner links for iOS 10, which lacks `___chkstk_darwin` (README).
-  IPHONEOS_DEPLOYMENT_TARGET: minimumOS,
-};
+// nsh builds the runner for `ios.infoPlist`'s `MinimumOSVersion` itself.
+const env: Record<string, string | undefined> = { ...process.env };
 if (!device) {
   const sections = [
     `-C link-arg=-Wl,-sectcreate,__TEXT,__entitlements,${entitlementsXml}`,

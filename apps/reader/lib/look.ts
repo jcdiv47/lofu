@@ -99,9 +99,11 @@ export const hasGlass = (() => {
 
 /**
  * Whether views blur what's behind them (`backdropFilter`). Not on Android:
- * nsh 0.5.0 draws it there from a bitmap of the page, uploaded again each
+ * nsh 0.5.0 drew it there from a bitmap of the page, uploaded again each
  * frame anything under it moves, and a page transition dropped to ~15 fps on
- * a Nothing Phone (2). There a more opaque paper stands in.
+ * a Nothing Phone (2). There a more opaque paper stands in. nsh 0.7 caches
+ * the backdrop (#2716); turn it on only after re-measuring on the phone
+ * (android/README.md).
  */
 export const backdropBlur = platform.os !== "android";
 

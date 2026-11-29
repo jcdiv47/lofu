@@ -31,6 +31,22 @@
   "ios": {
     "infoPlist": {
       "MinimumOSVersion": "17.0"
+    },
+    "launchScreen": {
+      "background": { "light": "#f3ece0", "dark": "#1b1915" }
+    },
+    "privacyManifest": {
+      "NSPrivacyTracking": false,
+      "NSPrivacyAccessedAPITypes": [
+        {
+          "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+          "NSPrivacyAccessedAPITypeReasons": ["C617.1"]
+        },
+        {
+          "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategorySystemBootTime",
+          "NSPrivacyAccessedAPITypeReasons": ["35F9.1"]
+        }
+      ]
     }
   },
   "store": {

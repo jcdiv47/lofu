@@ -22,7 +22,8 @@ public final class LofuActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        // Rust's Files module must use this app's private container, not an absent HOME.
+        // Rust's Files module (src/files.rs) reads HOME, which Android leaves unset and nsh 0.7
+        // doesn't set (it gives Rust ndk-context, not a home): point it at the private container.
         try { android.system.Os.setenv("HOME", getFilesDir().getAbsolutePath(), true); }
         catch (Exception e) { throw new IllegalStateException("Private storage unavailable", e); }
         getWindow().setStatusBarColor(android.graphics.Color.rgb(250, 248, 244));
