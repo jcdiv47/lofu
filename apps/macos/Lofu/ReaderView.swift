@@ -4,7 +4,7 @@ import SwiftUI
 import WebKit
 
 /// One article open in the reader: its kept copy at once, the server's
-/// fresh one when it can be had, highlights and reading progress.
+/// fresh one when it can be had, and highlights.
 @MainActor @Observable
 final class ReaderModel {
   enum Phase: Equatable {
@@ -25,8 +25,6 @@ final class ReaderModel {
   @ObservationIgnored weak var app: AppModel?
   @ObservationIgnored private var html: String?
   @ObservationIgnored private var pageReady = false
-  @ObservationIgnored private var pendingProgress: Double?
-  @ObservationIgnored private var progressTask: Task<Void, Never>?
 
   init(id: String) { self.id = id }
 
@@ -102,12 +100,10 @@ final class ReaderModel {
     pageReady = true
     guard let app else { return }
     let hs = app.library.highlights(of: id)
-    let progress = bookmark?.readProgress ?? 0
     struct Init: Encodable {
       var highlights: [Highlight]
-      var progress: Double
     }
-    Task { _ = await bridge.call("lofu.init(\(ReaderBridge.json(Init(highlights: hs, progress: progress))))") }
+    Task { _ = await bridge.call("lofu.init(\(ReaderBridge.json(Init(highlights: hs))))") }
   }
 
   func applyHighlights() async {
@@ -119,8 +115,6 @@ final class ReaderModel {
   private func received(_ m: [String: Any]) {
     guard let app else { return }
     switch m["type"] as? String {
-    case "progress":
-      if let v = m["value"] as? Double { saveProgress(v) }
     case "selection":
       hasSelection = m["on"] as? Bool ?? false
     case "orphans":
@@ -133,23 +127,6 @@ final class ReaderModel {
       showHighlightMenu(h, at: CGPoint(x: x, y: y))
     default: break
     }
-  }
-
-  /// Reading progress, sent once the reader stops a moment.
-  private func saveProgress(_ v: Double) {
-    pendingProgress = v
-    progressTask?.cancel()
-    progressTask = Task { [weak self] in
-      try? await Task.sleep(for: .seconds(1.5))
-      guard !Task.isCancelled else { return }
-      self?.flushProgress()
-    }
-  }
-
-  func flushProgress() {
-    guard let v = pendingProgress, let app else { return }
-    pendingProgress = nil
-    app.library.setReadProgress(id, v)
   }
 
   func highlightSelection() {
@@ -259,7 +236,6 @@ struct ReaderView: View {
     }
     .onChange(of: [b?.title, b?.note, b?.tags.joined(separator: ",")]) { _, _ in model.refreshDocument() }
     .onChange(of: app.library.highlightCount(id)) { _, _ in Task { await model.applyHighlights() } }
-    .onDisappear { model.flushProgress() }
   }
 
   @ViewBuilder

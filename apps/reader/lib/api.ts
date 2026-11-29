@@ -19,7 +19,6 @@ export interface Bookmark {
   collectionId: string | null;
   favorite: boolean;
   trashed: boolean;
-  readProgress: number;
   wordCount: number | null;
   contentStatus: "pending" | "ok" | "failed" | "skipped";
   contentError: string | null;
@@ -117,10 +116,7 @@ export interface SearchHit {
 }
 
 export type BookmarkPatch = Partial<
-  Pick<
-    Bookmark,
-    "title" | "note" | "tags" | "collectionId" | "favorite" | "trashed" | "readProgress" | "sort"
-  >
+  Pick<Bookmark, "title" | "note" | "tags" | "collectionId" | "favorite" | "trashed" | "sort">
 >;
 
 /**

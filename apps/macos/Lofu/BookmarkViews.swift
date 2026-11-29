@@ -148,11 +148,6 @@ struct InfoLine: View {
       if b.favorite {
         Image(systemName: "star.fill").foregroundStyle(Palette.favorite).accessibilityLabel("Favorite")
       }
-      if !b.isUnread {
-        Text("Read").foregroundStyle(Palette.tag)
-      } else if b.readProgress > 0.02 {
-        Text("\(Int(b.readProgress * 100))%").monospacedDigit()
-      }
       if b.contentStatus == .pending {
         ProgressView().controlSize(.mini).help("The server is reading the page")
       } else if b.contentStatus == .failed {
@@ -409,7 +404,6 @@ struct BookmarkMenu: View {
     }
     Divider()
     Button(b.favorite ? "Remove from Favorites" : "Add to Favorites") { app.toggleFavorite(b) }
-    Button(b.isUnread ? "Mark as Read" : "Mark as Unread") { app.toggleRead(b) }
     Button("Edit Title, Tags and Note…") { app.sheet = .edit(b.id) }
     Menu("Move to") {
       Button("Unsorted") { app.move(b, to: nil) }.disabled(b.collectionId == nil && !b.trashed)

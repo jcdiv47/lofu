@@ -37,7 +37,7 @@ apps/ios/
     it's undone: a refused bookmark change re-reads that bookmark, refused
     collection or tag changes trigger a full pull, and saves and highlights
     made offline are removed. Consecutive edits to one bookmark merge into a
-    single entry (reading progress, for example). Offline saves, highlights
+    single entry. Offline saves, highlights
     and collections get UUIDv7 ids made on the device, which the server keeps.
   - Sync is a delta over `GET /v1/sync?since=<cursor>`. When `generation`
     changes (a backup was restored), the app clears its copy and pulls again
@@ -51,7 +51,7 @@ apps/ios/
   - `OfflineCache` / `ArticleFiles`: articles (`?content=markdown` with
     measured `images` and `formulas`) and their pictures are kept in
     `Application Support/lofu/offline`. Formula SVGs are kept in both inks.
-    Keep modes are the newest 80 unread, all unread, everything outside the
+    Keep modes are the newest 80, everything outside the
     Trash, or only what you open. Articles are fetched three at a time after
     each sync.
   - `MarkdownRenderer` + `ReaderDocument`: the server's Markdown becomes HTML,
@@ -73,8 +73,6 @@ apps/ios/
   - *Highlight* is added to the system edit menu beside Copy by overriding the
     public `WKWebView.buildMenu(with:)`. Tapping a highlight offers to remove it.
   - *N not found* lists highlights that can't be placed in the current text.
-  - Reading progress is the scroll fraction. It's stored as `readProgress` and
-    restored on the next open, before the text fades in.
   - Pages the server couldn't read offer *Try Reading It Again* (refetch).
   - Sites listed under *Open as web pages* skip the reader and open directly
     in the original-page view.

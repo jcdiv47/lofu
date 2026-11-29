@@ -1,8 +1,6 @@
 // The reader's page: highlights anchored with W3C TextQuoteSelectors (a port
 // of packages/shared/src/anchor.ts, kept in step with it and with
-// LofuCore/Anchor.swift), making one from the selection, and reading progress
-// as the share of the text above the top of the view (as the nsh reader
-// measures it, so every device agrees on where a reader got to).
+// LofuCore/Anchor.swift) and making one from the selection.
 
 window.lofu = (() => {
   const post = (msg) => window.webkit?.messageHandlers?.lofu?.postMessage(msg);
@@ -149,26 +147,6 @@ window.lofu = (() => {
     }
     return at;
   }
-  /** The DOM point of a place in `idx.text`. */
-  function pointAt(idx, pos, preferEnd) {
-    let lo = 0;
-    let hi = idx.entries.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (idx.entries[mid].start <= pos) lo = mid;
-      else hi = mid - 1;
-    }
-    const e = idx.entries[lo];
-    if (!e) return null;
-    let off = pos - e.start;
-    if (off > e.node.length) {
-      // In a separator between blocks: the next node's start.
-      const next = idx.entries[lo + 1];
-      if (next && !preferEnd) return { node: next.node, offset: 0 };
-      off = e.node.length;
-    }
-    return { node: e.node, offset: Math.max(0, off) };
-  }
 
   // ---- Highlights --------------------------------------------------------
   let highlights = [];
@@ -239,69 +217,15 @@ window.lofu = (() => {
     }
   });
 
-  // ---- Progress ----------------------------------------------------------
-  let restoring = false;
-  function progress() {
-    const idx = index();
-    const len = idx.text.length;
-    if (!len) return null;
-    const doc = document.scrollingElement;
-    if (doc.scrollTop + window.innerHeight >= doc.scrollHeight - 24) return 1;
-    const r = root().getBoundingClientRect();
-    const x = Math.max(r.left + 4, Math.min(r.right - 4, r.left + 24));
-    for (let y = 16; y < window.innerHeight; y += 24) {
-      const c = document.caretRangeFromPoint(x, y);
-      if (c && root().contains(c.startContainer)) {
-        return Math.min(1, offsetOf(idx, c.startContainer, c.startOffset) / len);
-      }
-    }
-    return r.top > 0 ? 0 : null;
-  }
-  let timer = null;
-  window.addEventListener(
-    "scroll",
-    () => {
-      if (restoring) return;
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        const p = progress();
-        if (p != null) post({ type: "progress", value: Math.round(p * 1000) / 1000 });
-      }, 400);
-    },
-    { passive: true },
-  );
-  function restore(p) {
-    const body = document.body;
-    if (!(p > 0.02 && p < 0.98)) {
-      body.classList.add("shown");
-      return;
-    }
-    restoring = true;
-    const idx = index();
-    const at = pointAt(idx, Math.floor(p * idx.text.length));
-    if (at) {
-      const r = document.createRange();
-      r.setStart(at.node, at.offset);
-      r.setEnd(at.node, Math.min(at.node.length, at.offset + 1));
-      const rect = r.getBoundingClientRect();
-      window.scrollTo(0, Math.max(0, window.scrollY + rect.top - 72));
-    }
-    requestAnimationFrame(() => {
-      body.classList.add("shown");
-      setTimeout(() => (restoring = false), 300);
-    });
-  }
-
   function init(opts) {
     apply(opts.highlights || []);
-    restore(opts.progress || 0);
+    document.body.classList.add("shown");
   }
 
   return {
     init,
     apply,
     selectionQuote,
-    progress,
     clearSelection: () => window.getSelection()?.removeAllRanges(),
     _anchor: { quoteAt, findQuote },
   };

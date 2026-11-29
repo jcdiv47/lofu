@@ -162,27 +162,6 @@ function Marks(props: {
           </Text>
         </View>
       </If>
-      <If when={props.b.readProgress >= 0.98}>
-        <View class="flex-row items-center gap-0.5">
-          <Icon name="check" size={12} class="tint-ink-faint" />
-          <Text
-            class="text-ink-faint"
-            maxFontSizeMultiplier={props.maxScale}
-            style={{ fontSize: 11.5 }}
-          >
-            Read
-          </Text>
-        </View>
-      </If>
-      <If when={props.b.readProgress > 0.02 && props.b.readProgress < 0.98}>
-        <Text
-          class="text-ink-faint"
-          maxFontSizeMultiplier={props.maxScale}
-          style={{ fontSize: 11.5, fontVariant: ["tabular-nums"] }}
-        >
-          {`${Math.round(props.b.readProgress * 100)}%`}
-        </Text>
-      </If>
       <If when={status() === "failed" || status() === "pending"}>
         <View class="flex-row items-center gap-1">
           <Icon name={status() === "failed" ? "alert" : "clock"} size={12} class="tint-stamp" />

@@ -51,7 +51,6 @@ export const Bookmark = z
     favorite: z.boolean(),
     /** In the Trash; deleting from the Trash deletes for good. */
     trashed: z.boolean().describe(inTrash),
-    readProgress: z.number().min(0).max(1),
     wordCount: z.number().int().nullable(),
     lang: z.string().nullable(),
     author: z.string().nullable(),
@@ -134,7 +133,6 @@ export const UpdateBookmark = z
     favorite: z.boolean(),
     /** true moves the bookmark to the Trash, false restores it. */
     trashed: z.boolean().describe(inTrash),
-    readProgress: z.number().min(0).max(1),
     coverUrl: CoverUrl.nullable(),
     /** Its place in the manual order: between the two it was dropped between. */
     sort: z.number(),

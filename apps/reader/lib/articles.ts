@@ -43,7 +43,7 @@ const PREFIX = "article-";
 const file = (id: string) => `${PREFIX}${id}.json`;
 const idOf = (name: string) => name.slice(PREFIX.length, -".json".length);
 const PICTURE = "picture-";
-/** How many unread articles `"recent"` fetches ahead. */
+/** How many recent articles `"recent"` fetches ahead. */
 export const AHEAD = 80;
 /** Articles fetched at once: enough to fill a short wait, few enough for a home server. */
 const AT_ONCE = 3;
@@ -52,13 +52,12 @@ const AT_ONCE = 3;
 
 /**
  * Which articles are fetched ahead: none (only those opened), the newest
- * unread ones, every unread one, or every readable one outside the Trash.
+ * ones, or every readable one outside the Trash.
  */
-export type KeepMode = "opened" | "recent" | "unread" | "all";
+export type KeepMode = "opened" | "recent" | "all";
 
 export const keepModes: { mode: KeepMode; label: string }[] = [
-  { mode: "recent", label: `The newest ${AHEAD} unread` },
-  { mode: "unread", label: "Everything unread" },
+  { mode: "recent", label: `The newest ${AHEAD}` },
   { mode: "all", label: "Everything" },
   { mode: "opened", label: "Only what I open" },
 ];
@@ -83,9 +82,7 @@ export function toKeep(all: Bookmark[], mode: KeepMode): Bookmark[] {
   const readable = all.filter(
     (b) => !b.trashed && !b.deletedAt && b.contentStatus === "ok" && !opensAsPage(b),
   );
-  if (mode === "all") return readable;
-  const unread = readable.filter((b) => b.readProgress < 0.98);
-  return mode === "unread" ? unread : unread.slice(0, AHEAD);
+  return mode === "all" ? readable : readable.slice(0, AHEAD);
 }
 
 // ---- What is on the device ----------------------------------------------

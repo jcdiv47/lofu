@@ -16,7 +16,6 @@ const b = (id: string, over: Partial<Bookmark> = {}): Bookmark => ({
   collectionId: null,
   favorite: false,
   trashed: false,
-  readProgress: 0,
   wordCount: 1000,
   contentStatus: "ok",
   contentError: null,
@@ -30,9 +29,9 @@ const b = (id: string, over: Partial<Bookmark> = {}): Bookmark => ({
 const ids = (list: Bookmark[]) => list.map((x) => x.id);
 
 const library = [
-  b("unread"),
-  b("half", { readProgress: 0.5 }),
-  b("read", { readProgress: 1 }),
+  b("first"),
+  b("second"),
+  b("third"),
   b("trash", { trashed: true }),
   b("gone", { deletedAt: "2026-11-06T10:00:00.000Z" }),
   b("unreadable", { contentStatus: "failed" }),
@@ -40,18 +39,17 @@ const library = [
   b("video", { contentStatus: "skipped", type: "video" }),
 ];
 
-test("what is downloaded ahead: readable articles outside the Trash, unread ones unless all", () => {
+test("what is downloaded ahead: readable articles outside the Trash", () => {
   expect(ids(toKeep(library, "opened"))).toEqual([]);
-  expect(ids(toKeep(library, "recent"))).toEqual(["unread", "half"]);
-  expect(ids(toKeep(library, "unread"))).toEqual(["unread", "half"]);
-  expect(ids(toKeep(library, "all"))).toEqual(["unread", "half", "read"]);
+  expect(ids(toKeep(library, "recent"))).toEqual(["first", "second", "third"]);
+  expect(ids(toKeep(library, "all"))).toEqual(["first", "second", "third"]);
 });
 
-test("the newest unread stop at the limit, in the library's order", () => {
+test("the newest stop at the limit, in the library's order", () => {
   const many = Array.from({ length: AHEAD + 5 }, (_, i) => b(`n${i}`));
   expect(toKeep(many, "recent").length).toBe(AHEAD);
   expect(toKeep(many, "recent")[0]?.id).toBe("n0");
-  expect(toKeep(many, "unread").length).toBe(AHEAD + 5);
+  expect(toKeep(many, "all").length).toBe(AHEAD + 5);
 });
 
 test("pictures are the URLs the reader loads: through the proxy, once each", () => {

@@ -110,15 +110,14 @@ public enum TimeFormat: String, Codable, CaseIterable, Sendable {
 
 /// Which articles are kept on the device ahead of being opened.
 public enum KeepMode: String, Codable, CaseIterable, Sendable {
-  case recent, unread, all, opened
+  case recent, all, opened
 
-  /// How many unread articles `.recent` keeps.
+  /// How many recent articles `.recent` keeps.
   public static let ahead = 80
 
   public var title: String {
     switch self {
-    case .recent: "The newest \(KeepMode.ahead) unread"
-    case .unread: "Everything unread"
+    case .recent: "The newest \(KeepMode.ahead)"
     case .all: "Everything"
     case .opened: "Only what I open"
     }

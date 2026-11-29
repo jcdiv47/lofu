@@ -81,7 +81,6 @@ const UPDATE_COLUMNS = {
   collectionId: "collection_id",
   favorite: "favorite",
   trashed: "archived", // the column keeps its first name
-  readProgress: "read_progress",
   coverUrl: "cover_url",
   sort: "sort",
 } as const satisfies Partial<Record<keyof UpdateBookmark, string>>;

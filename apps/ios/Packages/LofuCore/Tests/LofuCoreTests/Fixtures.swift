@@ -5,13 +5,13 @@ import Foundation
 func bm(
   _ id: String, created: String = "2026-01-01T00:00:00.000Z", title: String = "", url: String? = nil,
   sort: Double? = nil, tags: [String] = [], collection: String? = nil, favorite: Bool = false,
-  trashed: Bool = false, progress: Double = 0, type: BookmarkType = .article, note: String? = nil,
+  trashed: Bool = false, type: BookmarkType = .article, note: String? = nil,
   domain: String = "example.com", status: ContentStatus = .ok
 ) -> Bookmark {
   Bookmark(
     id: id, url: url ?? "https://\(domain)/\(id)", title: title, note: note, domain: domain,
     type: type, tags: tags, collectionId: collection, favorite: favorite, trashed: trashed,
-    readProgress: progress, contentStatus: status, sort: sort, createdAt: created)
+    contentStatus: status, sort: sort, createdAt: created)
 }
 
 /// Answers requests from a closure, or not at all (offline).

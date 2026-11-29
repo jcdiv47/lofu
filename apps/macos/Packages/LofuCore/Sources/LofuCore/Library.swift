@@ -524,20 +524,9 @@ public final class Library {
       rollback: { [weak self] in self?.put(before) })
   }
 
-  /// How far into the article the reader got (0–1): kept quietly, never undone.
-  public func setReadProgress(_ id: String, _ progress: Double) {
-    guard let b = bookmarksById[id], abs(b.readProgress - progress) >= 0.005 else { return }
-    Task { try? await update(id, BookmarkPatch(readProgress: max(0, min(1, progress)))) }
-  }
-
   public func toggleFavorite(_ id: String) async throws {
     guard let b = bookmarksById[id] else { return }
     try await update(id, BookmarkPatch(favorite: !b.favorite))
-  }
-
-  public func toggleRead(_ id: String) async throws {
-    guard let b = bookmarksById[id] else { return }
-    try await update(id, BookmarkPatch(readProgress: b.isUnread ? 1 : 0))
   }
 
   /// Moves a bookmark to a collection (nil: Unsorted); out of the Trash too.
