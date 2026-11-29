@@ -141,17 +141,18 @@ struct InfoLine: View {
       }
       if b.type == .article, !Format.readingTime(b.wordCount).isEmpty {
         Text("·")
-        Text(Format.readingTime(b.wordCount))
+        Text(Format.readingTime(b.wordCount)).fixedSize()
       }
       Text("·")
-      Text(Format.shortDate(b.createdAt, clock: app.prefs.timeFormat)).monospacedDigit()
+      // The site truncates; these keep their width so they never wrap.
+      Text(Format.shortDate(b.createdAt, clock: app.prefs.timeFormat)).monospacedDigit().fixedSize()
       if b.favorite {
         Image(systemName: "star.fill").foregroundStyle(Palette.favorite).accessibilityLabel("Favorite")
       }
       if !b.isUnread {
-        Text("Read").foregroundStyle(Palette.tag)
+        Text("Read").foregroundStyle(Palette.tag).fixedSize()
       } else if b.readProgress > 0.02 {
-        Text("\(Int(b.readProgress * 100))%").monospacedDigit()
+        Text("\(Int(b.readProgress * 100))%").monospacedDigit().fixedSize()
       }
       if b.contentStatus == .pending {
         ProgressView().controlSize(.mini).help("The server is reading the page")
