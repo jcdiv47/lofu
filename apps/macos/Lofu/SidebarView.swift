@@ -2,7 +2,7 @@ import LofuCore
 import SwiftUI
 
 /// The sidebar: the fixed views, collections, tags and the Trash, with
-/// counts, and the sync status at the foot (click to sync).
+/// counts, and at the foot what sync is doing, when it's doing something.
 struct SidebarView: View {
   @Environment(AppModel.self) private var app
 
@@ -102,46 +102,81 @@ struct SidebarView: View {
   }
 }
 
-/// Synced when, offline, or waiting changes; click to sync now.
+/// Out of the way while all is well: nothing when synced (the time is in
+/// Settings → Connection), a faint spinner while a sync runs or articles
+/// download, and only offline or a failed sync stays, since those need you.
+/// A sync that finishes quickly shows nothing at all.
 struct SyncFooter: View {
   @Environment(AppModel.self) private var app
+  /// Whether a sync has run long enough to show.
+  @State private var slowSync = false
 
   var body: some View {
     let lib = app.library
-    Button {
-      app.syncNow()
-    } label: {
-      HStack(spacing: 6) {
-        if lib.syncing || app.cache.downloading != nil {
-          ProgressView().controlSize(.small)
-        } else {
-          Image(systemName: lib.offline ? "icloud.slash" : lib.syncError != nil ? "exclamationmark.icloud" : "checkmark.icloud")
-            .foregroundStyle(lib.offline || lib.syncError != nil ? Palette.stamp : Palette.inkFaint)
+    VStack(spacing: 0) {
+      if let problem {
+        Button {
+          app.syncNow()
+        } label: {
+          HStack(spacing: 6) {
+            if lib.syncing {
+              ProgressView().controlSize(.mini)
+            } else {
+              Image(systemName: lib.offline ? "icloud.slash" : "exclamationmark.icloud")
+                .foregroundStyle(Palette.stamp)
+            }
+            Text(problem).lineLimit(2).font(.caption).foregroundStyle(Palette.inkSoft)
+            Spacer(minLength: 0)
+          }
+          .padding(.horizontal, 14)
+          .padding(.vertical, 10)
+          .contentShape(Rectangle())
         }
-        Text(status).lineLimit(2).font(.caption).foregroundStyle(Palette.inkSoft)
-        Spacer(minLength: 0)
+        .buttonStyle(.plain)
+        .help("Try Again (⌘R)")
+        .accessibilityLabel("\(problem). Click to try again.")
+        .transition(.opacity)
+      } else if let activity {
+        HStack(spacing: 6) {
+          ProgressView().controlSize(.mini)
+          Text(activity).lineLimit(1).font(.caption).foregroundStyle(Palette.inkFaint)
+          Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
+        .transition(.opacity)
       }
-      .padding(.horizontal, 14)
-      .padding(.vertical, 10)
-      .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
-    .help("Sync Now (⌘R)")
-    .accessibilityLabel("Sync status: \(status). Click to sync.")
+    .animation(.easeOut(duration: 0.2), value: problem)
+    .animation(.easeOut(duration: 0.2), value: activity)
+    .task(id: lib.syncing) {
+      guard lib.syncing else {
+        slowSync = false
+        return
+      }
+      // The first sync of an empty library shows at once; later ones only
+      // once they take a moment.
+      if lib.count(.all) > 0 { try? await Task.sleep(for: .milliseconds(700)) }
+      if !Task.isCancelled { slowSync = true }
+    }
   }
 
-  private var status: String {
+  /// Offline or a failed sync, with the changes waiting to go.
+  private var problem: String? {
     let lib = app.library
-    if lib.syncing { return "Syncing…" }
-    if let d = app.cache.downloading { return "Downloading \(d.done) of \(d.total) for offline…" }
     let waiting = lib.outbox.count
-    if lib.offline {
-      return waiting > 0 ? "Offline · \(waiting) change\(waiting == 1 ? "" : "s") waiting" : "Offline"
+    let pending = waiting > 0 ? " · \(waiting) change\(waiting == 1 ? "" : "s") waiting" : ""
+    if lib.offline { return "Offline" + pending }
+    if let e = lib.syncError { return e + pending }
+    return nil
+  }
+
+  private var activity: String? {
+    if slowSync && app.library.syncing {
+      return app.library.count(.all) == 0 ? "Setting up your library…" : "Syncing…"
     }
-    if let e = lib.syncError { return e }
-    if let t = lib.lastSynced {
-      return "Synced \(t.formatted(.relative(presentation: .named)))"
-    }
-    return "Not synced yet"
+    if let d = app.cache.downloading { return "Downloading \(d.done) of \(d.total) for offline…" }
+    return nil
   }
 }
