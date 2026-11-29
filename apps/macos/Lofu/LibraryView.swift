@@ -62,6 +62,8 @@ struct LibraryToolbar: ToolbarContent {
       }
       .help("New Bookmark (⌘N)")
       .prominentGlassButton()
+      // Round: without it the glass style draws a capsule as wide as the item.
+      .buttonBorderShape(.circle)
     }
   }
 }

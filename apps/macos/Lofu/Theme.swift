@@ -105,14 +105,12 @@ extension View {
     }
   }
 
-  /// A round, filled button (the toolbar's `+`). Without `.circle` the glass
-  /// style draws a capsule as wide as the toolbar item.
   @ViewBuilder
   func prominentGlassButton() -> some View {
     if #available(macOS 26.0, *) {
-      self.buttonStyle(.glassProminent).buttonBorderShape(.circle)
+      self.buttonStyle(.glassProminent)
     } else {
-      self.buttonStyle(.borderedProminent).buttonBorderShape(.circle)
+      self.buttonStyle(.borderedProminent)
     }
   }
 
