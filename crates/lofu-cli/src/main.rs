@@ -148,9 +148,6 @@ struct UpdateArgs {
     /// Move to the Trash (true) or restore from it (false)
     #[arg(long, alias = "archived", value_name = "BOOL")]
     trashed: Option<bool>,
-    /// Reading progress 0..1
-    #[arg(long)]
-    progress: Option<f64>,
 }
 
 #[derive(Args)]
@@ -329,9 +326,6 @@ fn update_body(u: &UpdateArgs) -> Result<Map<String, Value>, Error> {
     }
     if let Some(t) = u.trashed {
         body.insert("trashed".into(), json!(t));
-    }
-    if let Some(p) = u.progress {
-        body.insert("readProgress".into(), json!(p));
     }
     let norm = |t: &String| t.trim().to_lowercase();
     let add: Vec<String> = u

@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 /// A bookmark's menu (components/BookmarkMenu.tsx): the ways to open it as a
-/// row at the top, then Copy Link, Share, Favorite, Mark as Read, Edit, Move
+/// row at the top, then Copy Link, Share, Favorite, Edit, Move
 /// to, Try Reading It Again, and Delete. Sites opened as pages leave out
 /// *Open in Reader*; the reader leaves out what its own bar has.
 struct BookmarkMenu: View {
@@ -37,12 +37,6 @@ struct BookmarkMenu: View {
     Section {
       Button(b.favorite ? "Unfavorite" : "Favorite", systemImage: b.favorite ? "star.slash" : "star") {
         model.run { try await lib.setFavorite(b.id, !b.favorite) }
-      }
-      Button(
-        b.isUnread ? "Mark as Read" : "Mark as Unread",
-        systemImage: b.isUnread ? "checkmark.circle" : "circle"
-      ) {
-        model.run { try await lib.update(b.id, BookmarkPatch(readProgress: b.isUnread ? 1 : 0)) }
       }
       Button("Edit…", systemImage: "pencil") { model.editing = b }
       MoveMenu(bookmark: b)

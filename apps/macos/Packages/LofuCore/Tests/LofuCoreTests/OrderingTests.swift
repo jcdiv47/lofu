@@ -115,7 +115,7 @@ func drop(_ list: [Bookmark], _ moved: String, _ index: Int) -> (changes: [Manua
 
 @Suite struct FilterTests {
   let list = [
-    Bookmark(id: "a", url: "https://a/", note: "n", type: .article, tags: [], favorite: true, readProgress: 1, createdAt: "2026-11-01T00:00:00Z"),
+    Bookmark(id: "a", url: "https://a/", note: "n", type: .article, tags: [], favorite: true, createdAt: "2026-11-01T00:00:00Z"),
     Bookmark(id: "b", url: "https://b/", type: .video, tags: ["x"], createdAt: "2026-11-01T00:00:00Z"),
     Bookmark(id: "c", url: "https://c/", type: .article, tags: [], createdAt: "2026-11-01T00:00:00Z"),
   ]
@@ -124,19 +124,19 @@ func drop(_ list: [Bookmark], _ moved: String, _ index: Int) -> (changes: [Manua
   @Test func narrowsAndCounts() {
     var f = ListFilter.none
     #expect(!f.isFiltered)
-    f = f.toggled(.unread)
-    #expect(f.apply(list, highlightCount: hl).map(\.id) == ["b", "c"])
+    f = f.toggled(.notag)
+    #expect(f.apply(list, highlightCount: hl).map(\.id) == ["a", "c"])
     f.type = .article
-    #expect(f.apply(list, highlightCount: hl).map(\.id) == ["c"])
-    #expect(f.searchTerms == "type:article")
-    f = f.toggled(.highlights).toggled(.notag)
-    #expect(f.searchTerms == "type:article highlights:true notag:true")
-    #expect(f.parts.map(\.label) == ["Articles", "Unread", "With highlights", "Without tags"])
+    #expect(f.apply(list, highlightCount: hl).map(\.id) == ["a", "c"])
+    #expect(f.searchTerms == "type:article notag:true")
+    f = f.toggled(.highlights)
+    #expect(f.searchTerms == "type:article notag:true highlights:true")
+    #expect(f.parts.map(\.label) == ["Articles", "With highlights", "Without tags"])
     #expect(f.without("type").type == nil)
-    #expect(f.without("unread").toggles == [.highlights, .notag])
-    let counts = ListFilter(toggles: [.unread]).counts(list, highlightCount: hl)
-    #expect(counts.toggles[.favorite] == 0 && counts.toggles[.note] == 0 && counts.toggles[.notag] == 1)
-    #expect(counts.types == [.video: 1, .article: 1])
+    #expect(f.without("notag").toggles == [.highlights])
+    let counts = ListFilter(toggles: [.notag]).counts(list, highlightCount: hl)
+    #expect(counts.toggles[.favorite] == 1 && counts.toggles[.note] == 1 && counts.toggles[.notag] == 2)
+    #expect(counts.types == [.article: 2])
     #expect(ListFilter.toggles(for: .favorites).contains(.favorite) == false)
     #expect(!ListFilter.offersType(.type(.video)))
   }
@@ -146,13 +146,11 @@ func drop(_ list: [Bookmark], _ moved: String, _ index: Int) -> (changes: [Manua
       Bookmark(id: "\(i)", url: "https://e/\(i)", domain: i == 0 ? "x.com" : "e.com", contentStatus: .ok,
                createdAt: "2026-11-01T00:00:00Z")
     }
-    many[1].readProgress = 1
     many[2].trashed = true
     many[3].contentStatus = .failed
     let page: (Bookmark) -> Bool = { URLNormalize.onSite($0.domain, ["x.com"]) }
     #expect(toKeep(many, mode: .opened, opensAsPage: page).isEmpty)
     #expect(toKeep(many, mode: .all, opensAsPage: page).count == 97)
-    #expect(toKeep(many, mode: .unread, opensAsPage: page).count == 96)
     #expect(toKeep(many, mode: .recent, opensAsPage: page).count == 80)
   }
 }

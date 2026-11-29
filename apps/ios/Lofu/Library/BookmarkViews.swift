@@ -88,7 +88,7 @@ struct SiteMark: View {
   }
 }
 
-/// The line of a bookmark's details: site, date, reading time, progress, highlights.
+/// The line of a bookmark's details: site, date, reading time, highlights.
 struct BookmarkInfo: View {
   let bookmark: Bookmark
   var highlights = true
@@ -105,11 +105,6 @@ struct BookmarkInfo: View {
       if let rt = Optional(Format.readingTime(b.wordCount)), !rt.isEmpty {
         Text("·")
         Text(rt)
-      }
-      if b.readProgress >= 0.98 {
-        Text("· Read")
-      } else if b.readProgress > 0.01 {
-        Text("· \(Int(b.readProgress * 100))%")
       }
       if highlights, hl > 0 {
         Label("\(hl)", systemImage: "highlighter").labelStyle(.titleAndIcon)

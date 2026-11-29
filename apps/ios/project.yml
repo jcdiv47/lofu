@@ -10,7 +10,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "1.0.0"
+    MARKETING_VERSION: "1.2.0"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1,2"
     CODE_SIGN_STYLE: Automatic
@@ -19,6 +19,7 @@ settings:
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     # The Keychain group the app and the share extension share the login in.
     LOFU_KEYCHAIN_GROUP: $(AppIdentifierPrefix)app.lofu.shared
+    LOFU_BUNDLE_ID: app.lofu.reader
 packages:
   LofuCore:
     path: Packages/LofuCore
@@ -66,7 +67,7 @@ targets:
           NSAllowsArbitraryLoads: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.lofu.reader
+        PRODUCT_BUNDLE_IDENTIFIER: $(LOFU_BUNDLE_ID)
         PRODUCT_NAME: Lofu
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
@@ -101,7 +102,7 @@ targets:
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.lofu.reader.share
+        PRODUCT_BUNDLE_IDENTIFIER: $(LOFU_BUNDLE_ID).share
         PRODUCT_NAME: LofuShare
         SKIP_INSTALL: true
         APPLICATION_EXTENSION_API_ONLY: YES

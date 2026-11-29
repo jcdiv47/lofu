@@ -40,7 +40,7 @@ func bookmarkJSON(
     "id": id, "url": url ?? "https://example.com/\(id)", "title": "Title \(id)", "excerpt": NSNull(),
     "note": NSNull(), "coverUrl": NSNull(), "coverProxy": NSNull(), "faviconUrl": NSNull(),
     "domain": "example.com", "type": "article", "tags": [String](), "collectionId": NSNull(),
-    "favorite": false, "trashed": false, "readProgress": 0, "wordCount": 1200, "lang": "en",
+    "favorite": false, "trashed": false, "wordCount": 1200, "lang": "en",
     "author": NSNull(), "publishedAt": NSNull(), "contentStatus": "ok", "contentError": NSNull(),
     "extractedAt": NSNull(), "sort": -1, "createdAt": createdAt, "updatedAt": createdAt,
     "deletedAt": NSNull(), "seq": seq,
@@ -173,7 +173,7 @@ func makeLibrary(_ server: FakeServer) throws -> Library {
     server.offline = true
 
     try await lib.update("a", BookmarkPatch(favorite: true))
-    try await lib.update("a", BookmarkPatch(readProgress: 0.5))
+    try await lib.update("a", BookmarkPatch(title: "Renamed"))
     let added = try await lib.add(url: "https://new.example/post")
     try await lib.addHighlight("a", TextQuote(quote: "kept offline"))
     let made = try await lib.createCollection("Later")
@@ -193,7 +193,7 @@ func makeLibrary(_ server: FakeServer) throws -> Library {
     let sent = server.calls.filter { $0.method != "GET" }
     #expect(sent.map(\.method) == ["PATCH", "POST", "POST", "POST"])
     #expect(sent[0].body?["favorite"] as? Bool == true)
-    #expect(sent[0].body?["readProgress"] as? Double == 0.5)
+    #expect(sent[0].body?["title"] as? String == "Renamed")
     #expect(sent[1].body?["id"] as? String == added.bookmark.id)
     #expect(sent[3].body?["id"] as? String == made.id)
     // Replayed before the sync.
@@ -326,9 +326,9 @@ func makeLibrary(_ server: FakeServer) throws -> Library {
 
   @Test func outboxRules() {
     var ops: [OutboxOp] = []
-    ops = Outbox.enqueue(ops, .patch(id: "a", patch: BookmarkPatch(readProgress: 0.1)))
-    ops = Outbox.enqueue(ops, .patch(id: "a", patch: BookmarkPatch(favorite: nil, readProgress: 0.2)))
-    #expect(ops == [.patch(id: "a", patch: BookmarkPatch(readProgress: 0.2))])
+    ops = Outbox.enqueue(ops, .patch(id: "a", patch: BookmarkPatch(title: "One")))
+    ops = Outbox.enqueue(ops, .patch(id: "a", patch: BookmarkPatch(title: "Two", favorite: nil)))
+    #expect(ops == [.patch(id: "a", patch: BookmarkPatch(title: "Two"))])
     // Not into one already on its way.
     let sending = Outbox.enqueue(ops, .patch(id: "a", patch: BookmarkPatch(favorite: true)), sendingFirst: true)
     #expect(sending.count == 2)

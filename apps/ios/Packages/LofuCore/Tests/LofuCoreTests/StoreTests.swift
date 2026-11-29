@@ -241,12 +241,12 @@ import Testing
 @Suite struct KeepTests {
   @Test func keepModes() {
     let all = [
-      bm("1", progress: 0), bm("2", progress: 1), bm("3", trashed: true),
+      bm("1"), bm("2"), bm("3", trashed: true),
       bm("4", domain: "x.com"), bm("5", status: .failed),
     ]
     #expect(toKeep(all, mode: .opened, skipDomains: []).isEmpty)
     #expect(toKeep(all, mode: .all, skipDomains: ["x.com"]).map(\.id) == ["1", "2"])
-    #expect(toKeep(all, mode: .unread, skipDomains: []).map(\.id) == ["1", "4"])
+    #expect(toKeep(all, mode: .recent, skipDomains: []).map(\.id) == ["1", "2", "4"])
   }
 
   @Test func filesOnDisk() throws {

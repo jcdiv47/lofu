@@ -192,4 +192,8 @@ export const migrations: string[] = [
   WHERE id IN (SELECT id FROM orphan_highlights);
   DROP TABLE orphan_highlights;
   `,
+
+  /* 9: remove reading progress */ `
+  ALTER TABLE bookmarks DROP COLUMN read_progress;
+  `,
 ];

@@ -3,11 +3,10 @@ import Foundation
 /// The list's *Filter* (port of apps/reader/lib/filters.ts): what narrows the
 /// list open. Kept while the page is open, not on the device.
 public enum FilterToggle: String, CaseIterable, Codable, Sendable {
-  case unread, favorite, highlights, note, notag
+  case favorite, highlights, note, notag
 
   public var title: String {
     switch self {
-    case .unread: "Unread"
     case .favorite: "Favorites"
     case .highlights: "With highlights"
     case .note: "With a note"
@@ -17,7 +16,6 @@ public enum FilterToggle: String, CaseIterable, Codable, Sendable {
 
   public var symbol: String {
     switch self {
-    case .unread: "circle"
     case .favorite: "star"
     case .highlights: "highlighter"
     case .note: "note.text"
@@ -58,7 +56,6 @@ public struct ListFilter: Equatable, Sendable {
     if let type, b.type != type { return false }
     return toggles.allSatisfy { t in
       switch t {
-      case .unread: b.isUnread
       case .favorite: b.favorite
       case .highlights: highlightCount(b.id) > 0
       case .note: !(b.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -71,11 +68,11 @@ public struct ListFilter: Equatable, Sendable {
     isFiltered ? list.filter { meets($0, highlightCount: highlightCount) } : list
   }
 
-  /// The conditions the server's search understands (all but *Unread*).
+  /// The conditions the server's search understands.
   public var searchTerms: String {
     var parts: [String] = []
     if let type { parts.append("type:\(type.rawValue)") }
-    for t in toggles where t != .unread { parts.append("\(t.rawValue):true") }
+    for t in toggles { parts.append("\(t.rawValue):true") }
     return parts.joined(separator: " ")
   }
 

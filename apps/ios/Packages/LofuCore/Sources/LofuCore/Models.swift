@@ -51,7 +51,6 @@ public struct Bookmark: Codable, Sendable, Hashable, Identifiable {
   public var collectionId: String?
   public var favorite: Bool
   public var trashed: Bool
-  public var readProgress: Double
   public var wordCount: Int?
   public var contentStatus: ContentStatus
   public var contentError: String?
@@ -67,7 +66,7 @@ public struct Bookmark: Codable, Sendable, Hashable, Identifiable {
     coverUrl: String? = nil, coverProxy: String? = nil, faviconUrl: String? = nil,
     domain: String = "", type: BookmarkType = .link, tags: [String] = [],
     collectionId: String? = nil, favorite: Bool = false, trashed: Bool = false,
-    readProgress: Double = 0, wordCount: Int? = nil, contentStatus: ContentStatus = .pending,
+    wordCount: Int? = nil, contentStatus: ContentStatus = .pending,
     contentError: String? = nil, sort: Double? = nil, createdAt: String, updatedAt: String? = nil,
     deletedAt: String? = nil, seq: Int = 0
   ) {
@@ -85,7 +84,6 @@ public struct Bookmark: Codable, Sendable, Hashable, Identifiable {
     self.collectionId = collectionId
     self.favorite = favorite
     self.trashed = trashed
-    self.readProgress = readProgress
     self.wordCount = wordCount
     self.contentStatus = contentStatus
     self.contentError = contentError
@@ -98,7 +96,7 @@ public struct Bookmark: Codable, Sendable, Hashable, Identifiable {
 
   enum CodingKeys: String, CodingKey {
     case id, url, title, excerpt, note, coverUrl, coverProxy, faviconUrl, domain, type, tags,
-      collectionId, favorite, trashed, readProgress, wordCount, contentStatus, contentError, sort,
+      collectionId, favorite, trashed, wordCount, contentStatus, contentError, sort,
       createdAt, updatedAt, deletedAt, seq
   }
 
@@ -118,7 +116,6 @@ public struct Bookmark: Codable, Sendable, Hashable, Identifiable {
     collectionId = try c.decodeIfPresent(String.self, forKey: .collectionId)
     favorite = try c.decodeIfPresent(Bool.self, forKey: .favorite) ?? false
     trashed = try c.decodeIfPresent(Bool.self, forKey: .trashed) ?? false
-    readProgress = try c.decodeIfPresent(Double.self, forKey: .readProgress) ?? 0
     wordCount = try c.decodeIfPresent(Int.self, forKey: .wordCount)
     contentStatus = (try? c.decodeIfPresent(ContentStatus.self, forKey: .contentStatus)) ?? .pending
     contentError = try c.decodeIfPresent(String.self, forKey: .contentError)
@@ -128,9 +125,6 @@ public struct Bookmark: Codable, Sendable, Hashable, Identifiable {
     deletedAt = try c.decodeIfPresent(String.self, forKey: .deletedAt)
     seq = try c.decodeIfPresent(Int.self, forKey: .seq) ?? 0
   }
-
-  /// Not yet read to the end (what the cards mark *Read*).
-  public var isUnread: Bool { readProgress < 0.98 }
 
   /// Its name: its title, or its address without the scheme.
   public var displayTitle: String {
@@ -157,13 +151,12 @@ public struct BookmarkPatch: Codable, Sendable, Hashable {
   public var collectionId: String??
   public var favorite: Bool?
   public var trashed: Bool?
-  public var readProgress: Double?
   public var sort: Double?
 
   public init(
     title: String? = nil, note: String?? = nil, tags: [String]? = nil,
     collectionId: String?? = nil, favorite: Bool? = nil, trashed: Bool? = nil,
-    readProgress: Double? = nil, sort: Double? = nil
+    sort: Double? = nil
   ) {
     self.title = title
     self.note = note
@@ -171,12 +164,11 @@ public struct BookmarkPatch: Codable, Sendable, Hashable {
     self.collectionId = collectionId
     self.favorite = favorite
     self.trashed = trashed
-    self.readProgress = readProgress
     self.sort = sort
   }
 
   enum CodingKeys: String, CodingKey {
-    case title, note, tags, collectionId, favorite, trashed, readProgress, sort
+    case title, note, tags, collectionId, favorite, trashed, sort
   }
 
   public init(from decoder: Decoder) throws {
@@ -189,7 +181,6 @@ public struct BookmarkPatch: Codable, Sendable, Hashable {
     }
     favorite = try c.decodeIfPresent(Bool.self, forKey: .favorite)
     trashed = try c.decodeIfPresent(Bool.self, forKey: .trashed)
-    readProgress = try c.decodeIfPresent(Double.self, forKey: .readProgress)
     sort = try c.decodeIfPresent(Double.self, forKey: .sort)
   }
 
@@ -202,7 +193,6 @@ public struct BookmarkPatch: Codable, Sendable, Hashable {
     if let collectionId { try c.encode(collectionId, forKey: .collectionId) }
     try c.encodeIfPresent(favorite, forKey: .favorite)
     try c.encodeIfPresent(trashed, forKey: .trashed)
-    try c.encodeIfPresent(readProgress, forKey: .readProgress)
     try c.encodeIfPresent(sort, forKey: .sort)
   }
 
@@ -215,7 +205,6 @@ public struct BookmarkPatch: Codable, Sendable, Hashable {
     if let v = later.collectionId { p.collectionId = v }
     if let v = later.favorite { p.favorite = v }
     if let v = later.trashed { p.trashed = v }
-    if let v = later.readProgress { p.readProgress = v }
     if let v = later.sort { p.sort = v }
     return p
   }
@@ -228,7 +217,6 @@ public struct BookmarkPatch: Codable, Sendable, Hashable {
     if let v = collectionId { b.collectionId = v }
     if let v = favorite { b.favorite = v }
     if let v = trashed { b.trashed = v }
-    if let v = readProgress { b.readProgress = v }
     if let v = sort { b.sort = v }
     return b
   }

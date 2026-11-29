@@ -271,7 +271,6 @@ final class AppModel {
   }
 
   func toggleFavorite(_ b: Bookmark) { run { try await self.library.toggleFavorite(b.id) } }
-  func toggleRead(_ b: Bookmark) { run { try await self.library.toggleRead(b.id) } }
   func move(_ b: Bookmark, to collection: String?) { run { try await self.library.move(b.id, to: collection) } }
   func refetch(_ b: Bookmark) { run { try await self.library.refetch(b.id) } }
   func restore(_ b: Bookmark) { run { try await self.library.restore(b.id) } }
