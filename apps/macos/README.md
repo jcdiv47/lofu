@@ -62,6 +62,29 @@ To try it against a local server: `bun run dev` (or `LOFU_PORT=… LOFU_DATA_DIR
 create a token with `bun run --cwd apps/server token create mac`, and enter both on first launch.
 The app checks them against `/v1/sync` before keeping them.
 
+## TestFlight
+
+The Mac app ships in the iOS app's App Store Connect record (universal purchase): its bundle id is
+`dev.jcdiv47.lofu`, registered as Universal, instead of the `app.lofu.mac` that local builds use. Raise
+`CURRENT_PROJECT_VERSION` (and `MARKETING_VERSION` for a release) in `project.yml`, keeping it in step
+with `apps/ios`, then:
+
+```sh
+xcodegen generate
+xcodebuild -project Lofu.xcodeproj -scheme Lofu -configuration Release \
+  -destination 'generic/platform=macOS' -archivePath build/Lofu.xcarchive \
+  DEVELOPMENT_TEAM=<TEAM> LOFU_BUNDLE_ID=dev.jcdiv47.lofu \
+  CODE_SIGN_STYLE=Automatic CODE_SIGN_IDENTITY="Apple Development" -allowProvisioningUpdates archive
+xcodebuild -exportArchive -archivePath build/Lofu.xcarchive -exportPath build/export \
+  -exportOptionsPlist ExportOptions.plist -allowProvisioningUpdates
+xcrun altool --upload-app -f build/export/lofu.pkg -t macos --apiKey <KEY_ID> --apiIssuer <ISSUER_ID>
+```
+
+`ExportOptions.plist` needs `method` `app-store-connect`, your `teamID` and `signingStyle` `automatic`;
+the export makes the Mac installer certificate the `.pkg` is signed with, the first time. A different
+bundle id means a different sandbox container, so a TestFlight build starts with its own library and
+login, apart from `app.lofu.mac` builds.
+
 ## How it works
 
 - **Sync.** `Library` keeps a mirror of the server in SQLite (`library.sqlite`, WAL) and pulls
