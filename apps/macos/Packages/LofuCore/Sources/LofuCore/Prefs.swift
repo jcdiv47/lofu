@@ -159,7 +159,7 @@ public struct Prefs: Codable, Sendable, Equatable {
   /// What each view shows at first.
   public static let showDefaults: [BookmarkView: [ShowField]] = [
     .list: [.cover, .title, .note, .highlights, .tags, .info],
-    .cards: [.cover, .title, .highlights, .info],
+    .cards: [.cover, .title, .highlights, .tags, .info],
     .headlines: [.title, .highlights, .info],
     .moodboard: [.cover, .title, .info],
   ]

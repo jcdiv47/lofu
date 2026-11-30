@@ -190,12 +190,12 @@ public struct Prefs: Codable, Sendable, Equatable {
 
   static let showDefaults: [BookmarkView: [ShowField]] = [
     .list: [.cover, .title, .note, .highlights, .tags, .info],
-    .cards: [.cover, .title, .highlights, .info],
+    .cards: [.cover, .title, .highlights, .tags, .info],
     .headlines: [.title, .highlights, .info],
     .moodboard: [.cover, .title, .info],
   ]
-  /// The phone's list starts as its rows always were: the excerpt, no note or tags.
-  static let phoneList: [ShowField] = [.cover, .title, .description, .highlights, .info]
+  /// The phone's list starts with the excerpt and tags, no note.
+  static let phoneList: [ShowField] = [.cover, .title, .description, .highlights, .tags, .info]
 
   public func shown(in v: BookmarkView) -> [ShowField] {
     show[v.rawValue] ?? (v == .list && isPhone ? Prefs.phoneList : Prefs.showDefaults[v] ?? [])
