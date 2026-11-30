@@ -77,7 +77,8 @@ import Testing
     #expect(phone.sort(for: .collection("c")) == .manual)
     #expect(phone.sort(for: .unsorted) == .manual)
     #expect(phone.sort(for: .all) == .dateDesc)
-    #expect(phone.shown(in: .list) == [.cover, .title, .description, .highlights, .info])
+    #expect(phone.shown(in: .list) == [.cover, .title, .description, .highlights, .tags, .info])
+    #expect(Prefs(isPhone: false).shown(in: .cards).contains(.tags))
     #expect(phone.coverSize(.cards) == 2)
   }
 

@@ -218,12 +218,12 @@ export const showFields: [ShowField, string][] = [
 /** What each view shows at first: Raindrop's (cards and the list as its menus had them). */
 const SHOW_DEFAULTS: Record<BookmarkView, ShowField[]> = {
   list: ["cover", "title", "note", "highlights", "tags", "info"],
-  cards: ["cover", "title", "highlights", "info"],
+  cards: ["cover", "title", "highlights", "tags", "info"],
   headlines: ["title", "highlights", "info"],
   moodboard: ["cover", "title", "info"],
 };
-/** The phone's list starts as its rows always were: the excerpt, no note or tags. */
-const PHONE_LIST: ShowField[] = ["cover", "title", "description", "highlights", "info"];
+/** The phone's list starts with the excerpt and tags, no note. */
+const PHONE_LIST: ShowField[] = ["cover", "title", "description", "highlights", "tags", "info"];
 export const shownIn = (v: BookmarkView) =>
   prefs().show[v] ?? (v === "list" && platform.idiom === "phone" ? PHONE_LIST : SHOW_DEFAULTS[v]);
 export const shows = (v: BookmarkView, f: ShowField) => shownIn(v).includes(f);
