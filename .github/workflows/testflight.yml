@@ -1,0 +1,152 @@
+name: TestFlight
+
+# Archives the native Apple apps (apps/ios, apps/macos) and uploads them to
+# App Store Connect, where they show up in TestFlight once processed.
+#
+# Tags are namespaced per component, because the repo also holds the server
+# (and its web app), the CLI and the extension. Only these two start this
+# workflow:
+#
+#   ios/v1.2.0     the iOS app (and its share extension)
+#   macos/v1.2.0   the Mac app
+#
+# The version in the tag must equal MARKETING_VERSION in that app's
+# project.yml. The build number (CURRENT_PROJECT_VERSION) comes from the run
+# number, so builds don't need a bump commit. Run it by hand (Actions ›
+# TestFlight › Run workflow) to upload a build of a branch without a tag.
+#
+# Secrets: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (the .p8 file, base64) of an
+# App Store Connect API key with the Admin role, and APPLE_TEAM_ID. Signing is
+# cloud-managed: xcodebuild fetches certificates and profiles with the key.
+
+on:
+  push:
+    tags: ["ios/v*", "macos/v*"]
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Which app to upload
+        type: choice
+        options: [ios, macos, both]
+        default: both
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    outputs:
+      apps: ${{ steps.plan.outputs.apps }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - id: plan
+        env:
+          INPUT_APP: ${{ inputs.app }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            app="${GITHUB_REF_NAME%%/*}"
+            version="${GITHUB_REF_NAME#*/v}"
+          else
+            app="$INPUT_APP"
+            version=""
+          fi
+          case "$app" in
+            ios|macos) apps="[\"$app\"]" ;;
+            both) apps='["ios","macos"]' ;;
+            *) echo "::error::unknown app '$app'"; exit 1 ;;
+          esac
+          echo "apps=$apps" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  upload:
+    name: Upload ${{ matrix.app }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.plan.outputs.apps) }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    concurrency:
+      group: testflight-${{ matrix.app }}
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: apps/${{ matrix.app }}
+    env:
+      APP: ${{ matrix.app }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the tag against project.yml
+        if: env.VERSION != ''
+        run: |
+          declared=$(sed -n 's/^ *MARKETING_VERSION: *"\{0,1\}\([^"]*\)"\{0,1\} *$/\1/p' project.yml | head -1)
+          if [ "$declared" != "$VERSION" ]; then
+            echo "::error::tag says $VERSION but apps/$APP/project.yml has MARKETING_VERSION $declared"
+            exit 1
+          fi
+
+      - run: xcodebuild -version
+      - run: brew install xcodegen && xcodegen generate
+
+      - name: API key and export options
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 TEAM_ID; do
+            [ -n "${!v}" ] || { echo "::error::secret for $v is not set"; exit 1; }
+          done
+          key="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          printf '%s' "$ASC_KEY_P8" | base64 --decode > "$key"
+          echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
+          # Above the build numbers set by hand before this workflow existed.
+          echo "BUILD_NUMBER=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
+          # The committed plist exports locally; here the export uploads.
+          cp ExportOptions.plist "$RUNNER_TEMP/ExportOptions.plist"
+          plutil -replace destination -string upload "$RUNNER_TEMP/ExportOptions.plist"
+          plutil -replace teamID -string "$TEAM_ID" "$RUNNER_TEMP/ExportOptions.plist"
+
+      - name: Archive
+        run: |
+          extra=()
+          if [ "$APP" = macos ]; then
+            # The App Store build ships under the iOS app's universal id.
+            extra=(LOFU_BUNDLE_ID=dev.jcdiv47.lofu CODE_SIGN_STYLE=Automatic "CODE_SIGN_IDENTITY=Apple Development")
+          fi
+          xcodebuild -project Lofu.xcodeproj -scheme Lofu -configuration Release \
+            -destination "generic/platform=$([ "$APP" = ios ] && echo iOS || echo macOS)" \
+            -archivePath build/Lofu.xcarchive \
+            DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" "${extra[@]}" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            archive
+
+      - name: Export and upload
+        run: |
+          xcodebuild -exportArchive -archivePath build/Lofu.xcarchive -exportPath build/export \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          echo "Uploaded $APP build $BUILD_NUMBER" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the dSYMs
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.app }}-${{ env.BUILD_NUMBER }}-dSYMs
+          path: apps/${{ matrix.app }}/build/Lofu.xcarchive/dSYMs
+          if-no-files-found: ignore
+
+      - name: Remove the API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8
