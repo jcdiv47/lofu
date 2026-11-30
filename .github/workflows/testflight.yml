@@ -119,10 +119,11 @@ jobs:
 
       - name: Archive
         run: |
-          extra=()
+          # Both apps ship in one App Store Connect record (universal
+          # purchase) under this id; local builds use app.lofu.reader/.mac.
+          extra=(LOFU_BUNDLE_ID=dev.jcdiv47.lofu)
           if [ "$APP" = macos ]; then
-            # The App Store build ships under the iOS app's universal id.
-            extra=(LOFU_BUNDLE_ID=dev.jcdiv47.lofu CODE_SIGN_STYLE=Automatic "CODE_SIGN_IDENTITY=Apple Development")
+            extra+=(CODE_SIGN_STYLE=Automatic "CODE_SIGN_IDENTITY=Apple Development")
           fi
           run_archive() {
             xcodebuild -project Lofu.xcodeproj -scheme Lofu -configuration Release \
