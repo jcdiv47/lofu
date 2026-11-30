@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// The catalog-card palette of apps/reader/lib/look.ts: warm paper,
+/// lofu's catalog-card palette (as macOS's Theme.swift): warm paper,
 /// iron-gall ink, a red stamp, bookcloth-green tags, highlighter yellow;
 /// each in its light and dark appearance.
 enum Look {

@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the library is showing (`Source` in apps/reader/lib/store.ts).
+/// What the library is showing.
 public enum Source: Hashable, Sendable, Codable {
   case all, unsorted, favorites, highlights, trash
   case collection(String)
@@ -125,7 +125,7 @@ public enum TimeFormat: String, Codable, Sendable, CaseIterable {
   }
 }
 
-/// How the library's lists are arranged, kept on the device (`Prefs` in prefs.ts).
+/// How the library's lists are arranged, kept on the device.
 public struct Prefs: Codable, Sendable, Equatable {
   public var openIn: OpenIn = .reader
   public var sorts: [String: BookmarkSort] = [:]

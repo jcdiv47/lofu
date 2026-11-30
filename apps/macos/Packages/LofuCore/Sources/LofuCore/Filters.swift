@@ -1,7 +1,6 @@
 import Foundation
 
-/// The library's *Filter* (apps/reader/lib/filters.ts): what narrows a list
-/// within the source open. Kept while the window is open, not on the device.
+/// The library's *Filter*: what narrows a list within the source open. Kept while the window is open, not on the device.
 public enum FilterToggle: String, CaseIterable, Sendable, Hashable, Codable {
   case favorite, highlights, note, notag
 

@@ -10,7 +10,7 @@ func mb(_ id: String, _ sort: Double?, created: String = "2026-11-05T10:00:00.00
     collectionId: "c1", wordCount: 1000, contentStatus: .ok, sort: sort, createdAt: created)
 }
 
-/// The order after a drop: `list` with `moved` at `index` of the rest (apps/reader/Manual.test.tsx).
+/// The order after a drop: `list` with `moved` at `index` of the rest.
 func drop(_ list: [Bookmark], _ moved: String, _ index: Int) -> (changes: [Manual.Place], order: [String]) {
   let it = list.first { $0.id == moved }!
   let rest = list.filter { $0.id != moved }

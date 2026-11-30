@@ -1,9 +1,8 @@
 # lofu for iPhone and iPad (native Swift)
 
 The lofu reader as a native iOS app: SwiftUI with UIKit and WebKit where they
-do better, plus its share extension. It is a port of the Native Shell app in
-[`apps/reader`](../reader/README.md), with the same API contract, palette and
-features. That app stays in the repository, and its CI, until this one replaces it.
+do better, plus its share extension. It shares the API contract, palette and
+features with the [macOS app](../macos/README.md).
 
 ```
 apps/ios/
@@ -11,8 +10,8 @@ apps/ios/
 ├── Packages/LofuCore/       business logic, no SwiftUI/UIKit (swift test)
 │   ├── Sources/LofuCore/    models, API client, SQLite store + FTS5, sync and outbox,
 │   │                        offline article cache, Markdown → HTML, and ports of
-│   │                        packages/shared (url.ts, links.ts, anchor.ts) and
-│   │                        apps/reader/lib (manual.ts, prefs.ts, filters.ts, format.ts)
+│   │                        packages/shared (url.ts, links.ts, anchor.ts); manual
+│   │                        order, prefs, filters and formats
 │   └── Tests/LofuCoreTests/
 ├── Lofu/                    the app: App/ (model, palette), Library/ (Home, lists,
 │                            menus, sheets), Reader/ (reader + original page), Settings/
@@ -45,8 +44,8 @@ apps/ios/
   - `APIClient`: URLSession behind an `HTTPTransport` protocol, so tests can
     answer instead of a server. It separates `offline` from `refused` errors.
   - `LoginStore`: the server and token are stored in the Keychain under the
-    same item the Native Shell app used (service `app.lofu.reader`, account
-    `login`, JSON `{server, token}`). The item lives in the access group
+    item earlier builds used (service `app.lofu.reader`, account `login`, JSON
+    `{server, token}`), so a login carries over on update. The item lives in the access group
     `$(AppIdentifierPrefix)app.lofu.shared`, which the share extension can read.
   - `OfflineCache` / `ArticleFiles`: articles (`?content=markdown` with
     measured `images` and `formulas`) and their pictures are kept in
@@ -146,11 +145,11 @@ The app icon comes from `design/logo/logo.png`, copied into
 `Lofu/Resources/Assets.xcassets/AppIcon.appiconset` as a single 1024-pixel
 universal icon.
 
-## Not yet carried over
+## Known gaps
 
-- The Mac app. LofuCore is ready to be shared with it.
+- LofuCore isn't shared with the Mac app yet; each app has its own copy.
 - Drag-to-reorder collections. Collections have *Move Up*/*Move Down* in
-  their context menu, as on the phone before. Bookmarks in *Manual* order
+  their context menu. Bookmarks in *Manual* order
   are reordered by dragging (*Reorder…* in List and Headlines, drag and drop
   in Cards and Moodboard).
-- Search suggestions and recent searches from the web/Mac search box.
+- Search suggestions and recent searches.

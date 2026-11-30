@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The catalog-card palette shared with the browser extension and the reader
-/// (apps/reader/lib/look.ts): warm paper, iron-gall ink, a red stamp,
+/// The catalog-card palette shared with the browser extension and the iOS
+/// app (Look.swift): warm paper, iron-gall ink, a red stamp,
 /// bookcloth-green tags, highlighter yellow. Each color follows the system
 /// appearance.
 enum Palette {
@@ -46,7 +46,7 @@ enum Palette {
     static let unsorted = Color(nsColor: NSColor(hex: 0x8d8577))
   }
 
-  /// CSS for the reader's web view: both appearances, as `look.ts` has them.
+  /// CSS for the reader's web view: both appearances.
   static let css = """
     :root {
       --paper: #f3ece0; --paper-deep: #e9e0d0; --card: #fbf8f2; --ink: #1f1b16; --ink-soft: #5d554a;

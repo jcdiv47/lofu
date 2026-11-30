@@ -74,7 +74,7 @@ public struct FileCredentialStore: CredentialStore {
   public func clear() { try? FileManager.default.removeItem(at: url) }
 }
 
-/// Formats for what the library shows (apps/reader/lib/format.ts).
+/// Formats for what the library shows.
 public enum Format {
   /// "3:43 PM" today, "Nov 4" this year, "Nov 4, 2024" before.
   public static func shortDate(_ iso: String, now: Date = Date(), clock: TimeFormat = .system,

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Port of packages/shared/src/links.ts (and apps/reader/share/Sources/Links.swift):
+/// Port of packages/shared/src/links.ts (checked against it by links.test.ts):
 /// the link inside share text ("【Title】 http://xhslink.com/a/xyz 复制本条信息…"),
 /// the target inside a "you are leaving" wrapper, and which hosts only redirect.
 public enum Links {

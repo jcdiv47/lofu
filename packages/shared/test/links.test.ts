@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { extractUrl, isRedirectLink, unwrapUrl } from "../src/links.ts";
 
-/** Share text and what it saves; the share extension's Swift port runs them too. */
+/** Share text and what it saves; the apps' Swift ports run them too. */
 const EXTRACT: [string, string | null][] = [
   ["https://example.com/a", "https://example.com/a"],
   ["  https://zh.wikipedia.org/wiki/中文  ", "https://zh.wikipedia.org/wiki/中文"],
@@ -31,21 +31,26 @@ describe("extractUrl", () => {
     expect(extractUrl(input)).toBe(expected);
   });
 
-  // apps/reader/share/Sources/Links.swift, where there's a Swift compiler.
+  // The Swift ports in the apps' LofuCore packages, where there's a Swift compiler.
   const swiftc = process.platform === "darwin" ? Bun.which("swiftc") : null;
-  test.skipIf(!swiftc)(
-    "the share extension's port agrees",
-    () => {
+  const apps = join(import.meta.dir, "../../../apps");
+  // What each port's Links.swift needs from its package besides Foundation.
+  const ports: [string, string[]][] = [
+    ["ios", ["Links.swift"]],
+    ["macos", ["Links.swift", "URLNormalize.swift"]],
+  ];
+  test.skipIf(!swiftc).each(ports)(
+    "the %s app's port agrees",
+    (app, sources) => {
       const dir = mkdtempSync(join(tmpdir(), "lofu-links-"));
-      const share = join(import.meta.dir, "../../../apps/reader/share");
       try {
         writeFileSync(join(dir, "cases.json"), JSON.stringify(EXTRACT));
         const build = Bun.spawnSync([
           swiftc!,
           "-swift-version",
           "6",
-          join(share, "Sources/Links.swift"),
-          join(share, "check/main.swift"),
+          ...sources.map((f) => join(apps, app, "Packages/LofuCore/Sources/LofuCore", f)),
+          join(import.meta.dir, "links-check/main.swift"),
           "-o",
           join(dir, "check"),
         ]);

@@ -21,13 +21,13 @@
   </p>
 </div>
 
-**lofu** is a self-hosted bookmark manager and read-later server in the spirit of Raindrop.io and Pocket. It runs on your home server and is reached privately over your LAN or Tailscale, with native apps for macOS, iOS, Android, and the web, a browser extension for Chromium and Firefox, and a fast Rust CLI designed for both humans and AI agents.
+**lofu** is a self-hosted bookmark manager and read-later server in the spirit of Raindrop.io and Pocket. It runs on your home server and is reached privately over your LAN or Tailscale, with native Swift apps for macOS and iOS, a browser extension for Chromium and Firefox, and a fast Rust CLI designed for both humans and AI agents.
 
 ## Features
 
 - **Clean content extraction**: Extracts readable Markdown, HTML, and plain text on a worker-thread pool with site-specific adapters (GitHub, WeChat, V2EX, Xiaohongshu, Zhihu, arXiv), PDF full-text extraction via Poppler, headless Chromium fallback for JS-only and bot-walled pages, inline SVG figure & MathJax rendering, and zstd storage compression.
 - **Fast full-text search**: Meilisearch-backed indexing (including CJK) hydrated from SQLite with local snippet highlighting.
-- **Native offline-first clients**: Cross-platform [Native Shell](https://nsh.dev) reader for macOS, iOS, Android, and web with delta sync (`/v1/sync`), offline article caching, W3C text-quote highlights, collections, and tags.
+- **Native offline-first clients**: SwiftUI apps for macOS and iOS (with a share extension) with delta sync (`/v1/sync`), offline article caching, W3C text-quote highlights, collections, and tags.
 - **Browser extension**: Saves pages directly from your logged-in browser session (handling login walls and bot checks), shows a saved-page badge on the toolbar, and offers opt-in auto-repair for failed extractions.
 - **Rust CLI & AI agent skill**: A 2.6 MB static `lofu` binary with sub-millisecond startup, compact JSON output when piped, and a ready-to-use [`SKILL.md`](skills/lofu/SKILL.md) for coding agents.
 - **Zero-trust home-server deployment**: Tailscale sidecar for automatic HTTPS without exposing ports to the public internet, immutable CI-built GHCR images with rollback, automated SQLite snapshots, and SSRF/container isolation.
@@ -38,7 +38,8 @@
 | Path | Description |
 | --- | --- |
 | [`apps/server`](apps/server) | Bun + Hono API, SQLite storage, durable job queue, extraction workers, search indexer |
-| [`apps/reader`](apps/reader/README.md) | Cross-platform [Native Shell](https://nsh.dev) app (macOS, iOS, Android, web) for library, search, reading, and highlights |
+| [`apps/macos`](apps/macos/README.md) | Native macOS app (SwiftUI + AppKit) for library, search, reading, and highlights |
+| [`apps/ios`](apps/ios/README.md) | Native iPhone and iPad app (SwiftUI + UIKit) and its share extension |
 | [`apps/extension`](apps/extension) | WXT browser extension for Chrome, Edge, Brave, and Firefox |
 | [`crates/lofu-cli`](crates/lofu-cli) | Static Rust CLI (`lofu`) for humans and AI agents |
 | [`packages/shared`](packages/shared) | Zod schemas (API contract &rarr; OpenAPI 3.1), URL normalization, and highlight anchoring |
@@ -142,17 +143,16 @@ Saving a web page means fetching untrusted URLs and, for JS-only sites, executin
 
 ## Clients
 
-### Reader App (macOS, iOS, Android, Web)
+### macOS & iOS Apps
 
-The reader app in [`apps/reader`](apps/reader/README.md) is a single TSX + Rust codebase built on [Native Shell](https://nsh.dev), running natively on macOS (AppKit), iOS (UIKit), Android, and the web. It maintains an offline local mirror via `/v1/sync`, caches articles for offline reading, and supports collections, tags, search, and W3C-anchored highlights.
+[`apps/macos`](apps/macos/README.md) (SwiftUI + AppKit) and [`apps/ios`](apps/ios/README.md) (SwiftUI + UIKit) are native Swift apps with no third-party dependencies. Each keeps an offline SQLite mirror via `/v1/sync` with FTS5 search, caches articles for offline reading, queues changes in a durable outbox while offline, and supports collections, tags, search, and W3C-anchored highlights. Both need Xcode 26+ and [XcodeGen](https://github.com/yonaskolb/XcodeGen):
 
 ```sh
-nsh run apps/reader                      # native desktop window (macOS)
-bun run reader:web                       # web target on http://127.0.0.1:8790
-nsh run apps/reader --target ios         # iOS Simulator (requires Xcode)
+cd apps/macos && xcodegen generate       # or apps/ios; then build the Lofu scheme
+(cd Packages/LofuCore && swift test)     # each app's core unit tests
 ```
 
-See [`apps/reader/README.md`](apps/reader/README.md) for packaging, iOS share extension builds, and platform notes, and [`apps/reader/android/README.md`](apps/reader/android/README.md) for Android APK builds and physical-device testing.
+See each app's README for build, signing, and TestFlight notes.
 
 ### Browser Extension (Chromium & Firefox)
 
@@ -187,9 +187,9 @@ lofu ls -c unsorted                      # the Trash is left out; --trashed true
 
 ### Saving from iOS Share Sheet
 
-The iOS app includes a native share extension ([`apps/reader/share`](apps/reader/share); see [`apps/reader/README.md`](apps/reader/README.md)) that adds **lofu** to every app's share sheet.
+The iOS app includes a native share extension ([`apps/ios/LofuShare`](apps/ios/LofuShare); see [`apps/ios/README.md`](apps/ios/README.md)) that adds **lofu** to every app's share sheet.
 
-If you're running a build without the share extension (e.g., plain `nsh package`), you can achieve the same zero-launch save with an Apple Shortcut. Create a shortcut, open **ⓘ**, enable *Show in Share Sheet*, and allow **URLs**, **Safari web pages**, and **Text**, then add:
+Without the app installed, you can achieve the same zero-launch save with an Apple Shortcut. Create a shortcut, open **ⓘ**, enable *Show in Share Sheet*, and allow **URLs**, **Safari web pages**, and **Text**, then add:
 
 1. **Get URLs from Input** (*Shortcut Input*) — extracts links even from wrapped share text (e.g., Xiaohongshu or Douyin).
 2. **Get Item from List**: *First Item*.
@@ -280,7 +280,8 @@ bun run typecheck                # TypeScript 7 (server, shared, extension)
 bun run lint                     # Biome check
 cargo clippy -p lofu-cli         # Rust CLI lints
 bun run ext:e2e                  # browser extension end-to-end tests in Chrome for Testing
-bun run reader:test              # Native Shell reader headless checks
+(cd apps/macos/Packages/LofuCore && swift test)   # macOS app core tests
+(cd apps/ios/Packages/LofuCore && swift test)     # iOS app core tests
 ```
 
 See [`CLAUDE.md`](CLAUDE.md) for core architectural invariants (single-writer `seq` ordering, append-only SQLite migrations, bounded prepared SQL shapes, and extraction quality guards).
@@ -289,4 +290,4 @@ See [`CLAUDE.md`](CLAUDE.md) for core architectural invariants (single-writer `s
 
 Licensed under the [MIT License](LICENSE).
 
-Reader icons are from [Lucide](https://lucide.dev) (ISC). See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for full third-party license notices.
+See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for third-party license notices.

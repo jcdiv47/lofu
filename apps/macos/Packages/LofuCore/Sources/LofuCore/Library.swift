@@ -5,7 +5,7 @@ import Observation
 /// the server bumps `seq`; deletions arrive as tombstones). Lists, counts and
 /// filters are computed here, so switching sources is instant and works
 /// offline. Changes apply here at once and go to the server, or wait in the
-/// outbox when it can't be reached (apps/reader/lib/store.ts).
+/// outbox when it can't be reached (`Outbox`).
 @MainActor @Observable
 public final class Library {
   public let store: LocalStore

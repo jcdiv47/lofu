@@ -1,7 +1,7 @@
 /*
  * lofu paper: a library catalog card. Warm stock, iron-gall ink, a red
- * date stamp. The palette is the reader app's (apps/reader/lib/look.ts),
- * and so are the interface and mono fonts: the system's, as the app uses.
+ * date stamp. The palette is the apps' (Look.swift, Theme.swift), and so
+ * are the interface and mono fonts: the system's, as the apps use.
  * The serif is Instrument Serif, bundled (no network, latin subset; CJK
  * titles fall back to the system's CJK serif), since browsers can't reach
  * the app's New York (Chrome and Firefox don't support ui-serif).
