@@ -64,9 +64,17 @@ The app checks them against `/v1/sync` before keeping them.
 ## TestFlight
 
 The Mac app ships in the iOS app's App Store Connect record (universal purchase): its bundle id is
-`dev.jcdiv47.lofu`, registered as Universal, instead of the `app.lofu.mac` that local builds use. Raise
-`CURRENT_PROJECT_VERSION` (and `MARKETING_VERSION` for a release) in `project.yml`, keeping it in step
-with `apps/ios`, then:
+`dev.jcdiv47.lofu`, registered as Universal, instead of the `app.lofu.mac` that local builds use.
+
+**From CI.** Set `MARKETING_VERSION` in `project.yml` (in step with `apps/ios`), merge, then push a
+`macos/v<version>` tag, e.g. `git tag macos/v1.2.0 && git push origin macos/v1.2.0`.
+`.github/workflows/testflight.yml` checks the tag against `project.yml`, numbers the build from the run
+number, archives, and uploads. Tags are namespaced per app (`ios/v…`, `macos/v…`) because the repo
+also holds the server, web app, CLI and extension; no other tag starts it. *Run workflow* on the
+Actions tab uploads a branch without a tag. It needs the secrets listed at the top of the workflow.
+
+**By hand.** Raise `CURRENT_PROJECT_VERSION` above the last uploaded build (CI builds are 100 and up),
+then:
 
 ```sh
 xcodegen generate
@@ -79,8 +87,9 @@ xcodebuild -exportArchive -archivePath build/Lofu.xcarchive -exportPath build/ex
 xcrun altool --upload-app -f build/export/lofu.pkg -t macos --apiKey <KEY_ID> --apiIssuer <ISSUER_ID>
 ```
 
-`ExportOptions.plist` needs `method` `app-store-connect`, your `teamID` and `signingStyle` `automatic`;
-the export makes the Mac installer certificate the `.pkg` is signed with, the first time. A different
+The committed `ExportOptions.plist` (`app-store-connect`, automatic signing) takes the team from the
+archive; CI adds `teamID` and switches `destination` to `upload`. The export makes the Mac installer
+certificate the `.pkg` is signed with, the first time. A different
 bundle id means a different sandbox container, so a TestFlight build starts with its own library and
 login, apart from `app.lofu.mac` builds.
 

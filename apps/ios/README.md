@@ -122,8 +122,17 @@ A team that doesn't own `app.lofu.reader` should change the
 `PRODUCT_BUNDLE_IDENTIFIER`s in `project.yml` (the extension's must stay
 `<app id>.share`).
 
-For TestFlight, raise `CURRENT_PROJECT_VERSION` (and `MARKETING_VERSION` for a
-release) in `project.yml`, then archive and upload:
+For TestFlight from CI, set `MARKETING_VERSION` in `project.yml`, merge, then
+push an `ios/v<version>` tag, e.g. `git tag ios/v1.2.0 && git push origin
+ios/v1.2.0`. `.github/workflows/testflight.yml` checks the tag against
+`project.yml`, numbers the build from the run number, archives, and uploads.
+Tags are namespaced per app (`ios/v…`, `macos/v…`) because the repo also holds
+the server, web app, CLI and extension; no other tag starts it. *Run workflow*
+on the Actions tab uploads a branch without a tag. It needs the secrets listed
+at the top of the workflow.
+
+By hand, raise `CURRENT_PROJECT_VERSION` above the last uploaded build (CI
+builds are 100 and up), then archive and upload:
 
 ```sh
 xcodegen generate
@@ -136,8 +145,9 @@ xcrun altool --upload-app -f build/export/Lofu.ipa -t ios \
   --apiKey <KEY_ID> --apiIssuer <ISSUER_ID>
 ```
 
-`ExportOptions.plist` needs `method` set to `app-store-connect`, along with
-your `teamID`. You can also upload from Xcode's Organizer (Product › Archive).
+The committed `ExportOptions.plist` (`app-store-connect`, automatic signing)
+takes the team from the archive; CI adds `teamID` and switches `destination`
+to `upload`. You can also upload from Xcode's Organizer (Product › Archive).
 `ITSAppUsesNonExemptEncryption` is `false` because the app only uses HTTPS and
 the system's crypto, so builds aren't held for export compliance.
 
