@@ -111,31 +111,30 @@ import Testing
 
 @Suite struct FilterTests {
   let list = [
-    bm("a", tags: ["x"], favorite: true, progress: 1, type: .article, note: "n"),
+    bm("a", tags: ["x"], favorite: true, type: .article, note: "n"),
     bm("b", type: .video),
-    bm("c", tags: ["y"], progress: 0.5, type: .article),
+    bm("c", tags: ["y"], type: .article),
   ]
   let hl: (String) -> Int = { $0 == "c" ? 2 : 0 }
 
   @Test func narrows() {
-    var f = ListFilter.none.toggled(.unread)
-    #expect(f.apply(list, highlightCount: hl).map(\.id) == ["b", "c"])
-    f.type = .article
+    var f = ListFilter.none.toggled(.favorite)
+    #expect(f.apply(list, highlightCount: hl).map(\.id) == ["a"])
+    f = ListFilter(toggles: [.highlights], type: .article)
     #expect(f.apply(list, highlightCount: hl).map(\.id) == ["c"])
-    #expect(ListFilter(toggles: [.highlights]).apply(list, highlightCount: hl).map(\.id) == ["c"])
     #expect(ListFilter(toggles: [.note]).apply(list, highlightCount: hl).map(\.id) == ["a"])
     #expect(ListFilter(toggles: [.notag]).apply(list, highlightCount: hl).map(\.id) == ["b"])
   }
 
   @Test func searchTermsChipsAndCounts() {
-    let f = ListFilter(toggles: [.unread, .favorite], type: .video)
-    #expect(f.searchTerms == "type:video favorite:true")
-    #expect(f.parts.map(\.label) == ["Videos", "Unread", "Favorites"])
+    let f = ListFilter(toggles: [.notag, .favorite], type: .video)
+    #expect(f.searchTerms == "type:video notag:true favorite:true")
+    #expect(f.parts.map(\.label) == ["Videos", "Favorites", "Without tags"])
     #expect(f.without("type").type == nil)
-    #expect(f.without("unread").toggles == [.favorite])
-    let c = ListFilter(toggles: [.unread]).counts(list, highlightCount: hl)
-    #expect(c.toggles[.unread] == 2)
-    #expect(c.types[.article] == 1 && c.types[.video] == 1)
+    #expect(f.without("notag").toggles == [.favorite])
+    let c = ListFilter(toggles: [.favorite]).counts(list, highlightCount: hl)
+    #expect(c.toggles[.favorite] == 1)
+    #expect(c.types[.article] == 1 && c.types[.video] == nil)
     #expect(!ListFilter.toggles(for: .favorites).contains(.favorite))
     #expect(!ListFilter.offersType(.type(.video)))
   }
@@ -162,13 +161,13 @@ import Testing
     let json = """
       {"id":"b1","url":"https://a.com/x","title":"T","excerpt":null,"note":null,"coverUrl":null,
        "coverProxy":"/img/s?u=x","faviconUrl":null,"domain":"a.com","type":"article","tags":["t"],
-       "collectionId":null,"favorite":true,"trashed":false,"readProgress":0.5,"wordCount":100,
+       "collectionId":null,"favorite":true,"trashed":false,"wordCount":100,
        "lang":"en","author":null,"publishedAt":null,"contentStatus":"ok","contentError":null,
        "extractedAt":null,"sort":-1,"createdAt":"2026-01-01T00:00:00.000Z",
        "updatedAt":"2026-01-01T00:00:00.000Z","deletedAt":null,"seq":7}
       """
     let b = try JSONDecoder().decode(Bookmark.self, from: Data(json.utf8))
-    #expect(b.favorite && b.readProgress == 0.5 && b.sort == -1 && b.seq == 7)
+    #expect(b.favorite && b.sort == -1 && b.seq == 7)
     #expect(b.coverProxy == "/img/s?u=x")
   }
 

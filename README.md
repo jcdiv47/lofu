@@ -27,7 +27,7 @@
 
 - **Clean content extraction**: Extracts readable Markdown, HTML, and plain text on a worker-thread pool with site-specific adapters (GitHub, WeChat, V2EX, Xiaohongshu, Zhihu, arXiv), PDF full-text extraction via Poppler, headless Chromium fallback for JS-only and bot-walled pages, inline SVG figure & MathJax rendering, and zstd storage compression.
 - **Fast full-text search**: Meilisearch-backed indexing (including CJK) hydrated from SQLite with local snippet highlighting.
-- **Native offline-first clients**: Cross-platform [Native Shell](https://nsh.dev) reader for macOS, iOS, Android, and web with delta sync (`/v1/sync`), offline article caching, W3C text-quote highlights, collections, tags, and reading progress.
+- **Native offline-first clients**: Cross-platform [Native Shell](https://nsh.dev) reader for macOS, iOS, Android, and web with delta sync (`/v1/sync`), offline article caching, W3C text-quote highlights, collections, and tags.
 - **Browser extension**: Saves pages directly from your logged-in browser session (handling login walls and bot checks), shows a saved-page badge on the toolbar, and offers opt-in auto-repair for failed extractions.
 - **Rust CLI & AI agent skill**: A 2.6 MB static `lofu` binary with sub-millisecond startup, compact JSON output when piped, and a ready-to-use [`SKILL.md`](skills/lofu/SKILL.md) for coding agents.
 - **Zero-trust home-server deployment**: Tailscale sidecar for automatic HTTPS without exposing ports to the public internet, immutable CI-built GHCR images with rollback, automated SQLite snapshots, and SSRF/container isolation.
@@ -144,7 +144,7 @@ Saving a web page means fetching untrusted URLs and, for JS-only sites, executin
 
 ### Reader App (macOS, iOS, Android, Web)
 
-The reader app in [`apps/reader`](apps/reader/README.md) is a single TSX + Rust codebase built on [Native Shell](https://nsh.dev), running natively on macOS (AppKit), iOS (UIKit), Android, and the web. It maintains an offline local mirror via `/v1/sync`, caches articles for offline reading, tracks reading progress, and supports collections, tags, search, and W3C-anchored highlights.
+The reader app in [`apps/reader`](apps/reader/README.md) is a single TSX + Rust codebase built on [Native Shell](https://nsh.dev), running natively on macOS (AppKit), iOS (UIKit), Android, and the web. It maintains an offline local mirror via `/v1/sync`, caches articles for offline reading, and supports collections, tags, search, and W3C-anchored highlights.
 
 ```sh
 nsh run apps/reader                      # native desktop window (macOS)

@@ -134,8 +134,7 @@ public func toKeep(_ all: [Bookmark], mode: KeepMode, skipDomains: [String]) -> 
       && !URLKey.onSite($0.domain, skipDomains)
   }
   if mode == .all { return readable }
-  let unread = readable.filter(\.isUnread)
-  return mode == .unread ? unread : Array(unread.prefix(KeepMode.ahead))
+  return Array(readable.prefix(KeepMode.ahead))
 }
 
 /// Where an article's pictures load from.

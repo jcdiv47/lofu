@@ -643,12 +643,6 @@ public final class Library {
     try await perform(.patch(id: id, patch: patch))
   }
 
-  /// How far into the article the reader got (0–1): kept quietly, never undone.
-  public func setReadProgress(_ id: String, _ p: Double) {
-    guard let b = byId[id], abs(b.readProgress - p) >= 0.005 else { return }
-    Task { try? await update(id, BookmarkPatch(readProgress: min(1, max(0, p)))) }
-  }
-
   /// Moves a bookmark to a collection (nil: Unsorted); out of the Trash too.
   public func move(_ id: String, to collectionId: String?) async throws {
     try await update(id, BookmarkPatch(collectionId: .some(collectionId), trashed: false))

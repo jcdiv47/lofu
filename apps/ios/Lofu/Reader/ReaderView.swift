@@ -96,7 +96,6 @@ final class ReaderModel: NSObject, WKScriptMessageHandler, WKNavigationDelegate 
   @ObservationIgnored var webView: ReaderWebView?
   @ObservationIgnored private var bookmarkId = ""
   @ObservationIgnored private var model: AppModel?
-  @ObservationIgnored private var lastProgress: Double?
   @ObservationIgnored private var started = false
 
   static let script: String = {
@@ -225,19 +224,12 @@ final class ReaderModel: NSObject, WKScriptMessageHandler, WKNavigationDelegate 
     }
   }
 
-  /// Keeps how far the reader got.
-  func saveProgress() {
-    guard let model, let p = lastProgress else { return }
-    model.library.setReadProgress(bookmarkId, p)
-  }
-
   // MARK: WKNavigationDelegate
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-    guard let model else { return }
-    let progress = model.library.bookmark(bookmarkId)?.readProgress ?? 0
+    guard model != nil else { return }
     Task {
-      call("lofu.start", ["highlights": highlights.map(json), "progress": progress] as [String: Any])
+      call("lofu.start", ["highlights": highlights.map(json)] as [String: Any])
     }
   }
 
@@ -262,12 +254,6 @@ final class ReaderModel: NSObject, WKScriptMessageHandler, WKNavigationDelegate 
     switch type {
     case "ready":
       phase = .ready
-    case "progress":
-      if let v = m["value"] as? Double {
-        lastProgress = v
-        // Every few seconds' worth of scrolling is kept as it goes (the outbox merges them).
-        model.library.setReadProgress(bookmarkId, v)
-      }
     case "orphans":
       orphans = (m["ids"] as? [String]) ?? []
     case "tap":
@@ -354,7 +340,6 @@ struct ReaderView: View {
         Task { await reader.reload(bookmarkId, model: model) }
       }
     }
-    .onDisappear { reader.saveProgress() }
     .confirmationDialog(
       "Highlight", isPresented: Binding(get: { reader.tapped != nil }, set: { if !$0 { reader.tapped = nil } }),
       presenting: reader.tapped

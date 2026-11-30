@@ -204,35 +204,10 @@
     }
   });
 
-  // ---- Reading progress ------------------------------------------------------
-  function progress() {
-    const max = document.documentElement.scrollHeight - window.innerHeight;
-    if (max <= 4) return 1;
-    const p = window.scrollY / max;
-    return p >= 0.995 ? 1 : Math.max(0, Math.min(1, p));
-  }
-  let pendingProgress = null;
-  window.addEventListener(
-    "scroll",
-    () => {
-      if (pendingProgress) return;
-      pendingProgress = setTimeout(() => {
-        pendingProgress = null;
-        post({ type: "progress", value: progress() });
-      }, 800);
-    },
-    { passive: true },
-  );
-
-  /** Places the highlights, goes back to where the reader was, then shows the text. */
+  /** Places the highlights, then shows the text. */
   function start(opts) {
     setHighlights(opts.highlights || []);
     const go = () => {
-      const p = opts.progress || 0;
-      if (p > 0.01 && p < 0.995) {
-        const max = document.documentElement.scrollHeight - window.innerHeight;
-        window.scrollTo(0, p * max);
-      }
       document.body.classList.add("ready");
       post({ type: "ready" });
     };
@@ -245,6 +220,5 @@
     addHighlight,
     removeHighlight: unwrap,
     highlightSelection,
-    progress,
   };
 })();

@@ -20,7 +20,7 @@ apps/macos/
     SidebarView.swift         sources, collections, tags, Trash, sync footer
     LibraryView.swift         toolbar (View/Sort/Filter/+), search, filter chips, empty states
     BookmarkViews.swift       list / cards / headlines / moodboard, context menu, drag and drop
-    ReaderView.swift          the article reader: highlights, progress, orphans, failed pages
+    ReaderView.swift          the article reader: highlights, orphans, failed pages
     ReaderWeb.swift           lofu-asset: scheme handler, the reader's page, the JS bridge
     BrowserView.swift         the original page in a WKWebView
     Sheets.swift              add, edit, name sheets; first-launch connect
@@ -79,15 +79,13 @@ The app checks them against `/v1/sync` before keeping them.
   conditions checked locally.
 - **Reading offline.** Articles (`?content=markdown` with measured images and formula pictures in both
   inks) are kept under Application Support with their pictures. *Download ahead* chooses which: the
-  newest 80 unread, everything unread, everything outside the Trash, or only what is opened.
+  newest 80, everything outside the Trash, or only what is opened.
 - **The reader** is a `WKWebView` whose page, stylesheet, script and pictures come from a
   `lofu-asset:` scheme handler (kept copy first, otherwise fetched and kept), under a strict CSP.
   Highlights are W3C TextQuoteSelectors anchored by `reader.js`, a port of
   `packages/shared/src/anchor.ts` (the Swift port in `LofuCore/Anchor.swift` is unit-tested against
   the same cases). Select text, then *Highlight* in the context menu (beside Copy) or the toolbar;
-  click a highlight to remove it. Highlights the text no longer has show as *N not found*. Reading
-  progress is the share of the text above the top of the view, as the nsh reader measures it, and
-  the reader reopens there.
+  click a highlight to remove it. Highlights the text no longer has show as *N not found*.
 - **Credentials.** Release builds keep the server and token in the login Keychain. Debug builds are
   signed ad hoc, so the Keychain would prompt after every rebuild: they keep them in
   `~/Library/Containers/app.lofu.mac/Data/Library/Application Support/lofu/dev-login.json` (mode 0600)

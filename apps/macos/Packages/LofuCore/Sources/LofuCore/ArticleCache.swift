@@ -3,15 +3,14 @@ import Observation
 
 /// Which articles are fetched ahead for reading offline.
 public enum KeepMode: String, Codable, Sendable, CaseIterable {
-  case recent, unread, all, opened
+  case recent, all, opened
 
-  /// How many unread articles `recent` fetches ahead.
+  /// How many recent articles `recent` fetches ahead.
   public static let ahead = 80
 
   public var label: String {
     switch self {
-    case .recent: "The newest \(KeepMode.ahead) unread"
-    case .unread: "Everything unread"
+    case .recent: "The newest \(KeepMode.ahead)"
     case .all: "Everything outside the Trash"
     case .opened: "Only what I open"
     }
@@ -58,8 +57,7 @@ public func toKeep(_ all: [Bookmark], mode: KeepMode, opensAsPage: (Bookmark) ->
     !$0.trashed && $0.deletedAt == nil && $0.contentStatus == .ok && !opensAsPage($0)
   }
   if mode == .all { return readable }
-  let unread = readable.filter(\.isUnread)
-  return mode == .unread ? unread : Array(unread.prefix(KeepMode.ahead))
+  return Array(readable.prefix(KeepMode.ahead))
 }
 
 /// FNV-1a: a short, stable file name for a picture's URL.

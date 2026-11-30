@@ -148,8 +148,6 @@ struct LofuCommands: Commands {
       let b = app.current
       Button(b?.favorite == true ? "Remove from Favorites" : "Add to Favorites") { if let b { app.toggleFavorite(b) } }
         .keyboardShortcut("d").disabled(b == nil || b?.trashed == true)
-      Button(b?.isUnread == false ? "Mark as Unread" : "Mark as Read") { if let b { app.toggleRead(b) } }
-        .disabled(b == nil)
       Button("Edit Title, Tags and Note…") { if let b { app.sheet = .edit(b.id) } }.keyboardShortcut("e").disabled(b == nil)
       Divider()
       Button("Open in Reader") { if let b { app.open(b, in: .reader) } }.disabled(b == nil)

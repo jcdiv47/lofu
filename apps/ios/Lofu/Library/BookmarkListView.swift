@@ -80,9 +80,6 @@ struct BookmarkListView: View {
         Button("Open in Browser") { model.openInBrowser(b) }
         Button("Copy Link") { UIPasteboard.general.string = b.url }
         Button(b.favorite ? "Unfavorite" : "Favorite") { model.run { try await library.setFavorite(b.id, !b.favorite) } }
-        Button(b.isUnread ? "Mark as Read" : "Mark as Unread") {
-          model.run { try await library.update(b.id, BookmarkPatch(readProgress: b.isUnread ? 1 : 0)) }
-        }
         Button("Edit…") { model.editing = b }
         if !library.opensAsPage(b) { Button("Try Reading It Again") { model.run { try await library.refetch(b.id) } } }
       }
