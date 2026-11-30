@@ -8,8 +8,8 @@
  * text with whitespace collapsed, and choosing between repeats by how much
  * of the surrounding context agrees, finds it in all of them.
  *
- * Dependency-free: imported by the server, the browser extension and the
- * nsh apps alike.
+ * Dependency-free: imported by the server and the browser extension, and
+ * mirrored by the Swift apps.
  */
 
 export interface TextQuote {

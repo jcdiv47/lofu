@@ -134,7 +134,7 @@ final class ShareModel {
   }
 }
 
-/// The palette of `lib/look.ts`: warm paper, iron-gall ink, the red stamp.
+/// The app's palette (`Look`): warm paper, iron-gall ink, the red stamp.
 enum ShareLook {
   static let paper = dynamic(0xF3ECE0, 0x1B1915)
   static let ink = dynamic(0x1F1B16, 0xECE4D6)

@@ -2,7 +2,7 @@ import Foundation
 
 // Runs `Links.extractUrl` over `[[input, expected-or-null], …]` (the JSON at
 // argv[1]) and prints the cases it gets wrong. `packages/shared/test/links.test.ts`
-// builds and runs it, so the share extension finds the links the app does.
+// builds and runs it, once per Swift port of `Links`, so the apps find the links the server does.
 let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
 let cases = try JSONSerialization.jsonObject(with: data) as! [[Any]]
 var failed = 0

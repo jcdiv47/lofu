@@ -19,7 +19,7 @@ public enum BookmarkType: String, Codable, Sendable, CaseIterable, Hashable {
     }
   }
 
-  /// SF Symbol, as `apps/reader/lib/filters.ts` `typeChoices`.
+  /// SF Symbol for the type.
   public var symbol: String {
     switch self {
     case .article: "doc.plaintext"

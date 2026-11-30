@@ -1,10 +1,9 @@
 # lofu for macOS (SwiftUI + AppKit)
 
 A native macOS client for the lofu server, written in Swift: SwiftUI for the
-window, AppKit and WebKit where SwiftUI stops. It is the native successor of the
-Native Shell app in [`apps/reader`](../reader), and follows it closely: the API
-contracts and the shared logic of `packages/shared`, the catalog-card palette, and the
-same features and keyboard shortcuts. `apps/reader` stays as it is for now.
+window, AppKit and WebKit where SwiftUI stops. It shares the API contracts, the
+logic of `packages/shared`, the catalog-card palette and its features with the
+[iOS app](../ios/README.md).
 
 No third-party dependencies: Foundation, SQLite3, Security, WebKit, SwiftUI,
 AppKit. Builds are offline and deterministic.
@@ -25,7 +24,7 @@ apps/macos/
     BrowserView.swift         the original page in a WKWebView
     Sheets.swift              add, edit, name sheets; first-launch connect
     SettingsView.swift        Settings (⌘,): Connection, Reading, Offline
-    Theme.swift               the palette (apps/reader/lib/look.ts) for both appearances
+    Theme.swift               the catalog-card palette for both appearances
     Resources/reader.{js,css} the reader's page script (anchor.ts port) and style
     Assets.xcassets           app icon, generated from design/logo/logo.png
   Packages/LofuCore/          business logic, no SwiftUI/AppKit (shareable with iOS)
@@ -35,7 +34,7 @@ apps/macos/
     ArticleCache              articles and pictures kept for reading offline
     URLNormalize, Links,      ports of packages/shared: url.ts, links.ts, anchor.ts,
     Anchor, Query             query.ts
-    Manual, Prefs, Filters    manual order (apps/reader/lib/manual.ts), sorts, views, filters
+    Manual, Prefs, Filters    manual order, sorts, views, filters
     Markdown                  Markdown → sanitized HTML for the reader
     Credentials               Keychain (and a dev-build file store)
 ```
@@ -122,8 +121,8 @@ login, apart from `app.lofu.mac` builds.
 
 ## Known gaps
 
-- Highlight notes and colors aren't shown or edited (the nsh app doesn't edit them either); the
-  Highlights source lists the bookmarks that have highlights.
-- Subcollections (`parentId`) are listed flat, as in the nsh app.
-- No share extension yet (the nsh build's iOS one lives in `apps/reader/share`).
-- Not in CI yet: `.github/workflows/ci.yml` is untouched in this change.
+- Highlight notes and colors aren't shown or edited; the Highlights source lists the bookmarks
+  that have highlights.
+- Subcollections (`parentId`) are listed flat.
+- No share extension yet (the iOS app has one, in `apps/ios/LofuShare`).
+- Not in CI yet.

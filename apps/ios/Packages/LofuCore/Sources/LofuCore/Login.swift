@@ -2,9 +2,9 @@ import Foundation
 import Security
 
 /// The server address and API token. Kept in a Keychain group the app and
-/// its share extension share, under the same item the Native Shell app wrote
-/// (service `app.lofu.reader`, account `login`, JSON `{server, token}`), so a
-/// login carries over. The group's name is in both Info.plists
+/// its share extension share, under the item earlier builds wrote (service
+/// `app.lofu.reader`, account `login`, JSON `{server, token}`), so a login
+/// carries over on update. The group's name is in both Info.plists
 /// (`LofuKeychainGroup`).
 public struct Login: Codable, Sendable, Equatable {
   public var server: String

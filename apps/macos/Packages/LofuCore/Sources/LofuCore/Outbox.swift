@@ -40,7 +40,7 @@ public enum OutboxOp: Codable, Sendable, Equatable {
   }
 }
 
-/// The outbox's rules for adding an op (`enqueue` in apps/reader/lib/store.ts).
+/// The outbox's rules for adding an op.
 public enum Outbox {
   /// `ops` with `op` added: consecutive edits of one bookmark merge (unless
   /// the last is already on its way), and removing a highlight that was never

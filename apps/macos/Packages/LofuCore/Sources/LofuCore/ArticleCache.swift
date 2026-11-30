@@ -35,7 +35,7 @@ public struct KeptArticle: Codable, Sendable, Equatable {
     self.highlights = highlights
   }
 
-  /// The inks formula pictures are kept in (`inks` in look.ts): light and dark.
+  /// The inks formula pictures are kept in (`Theme`'s ink): light and dark.
   public static let inks = ["#1f1b16", "#ece4d6"]
 
   /// Every picture the reader may load (images, and each formula in both inks).

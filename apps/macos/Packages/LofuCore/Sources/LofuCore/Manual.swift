@@ -1,6 +1,6 @@
 import Foundation
 
-/// The manual order (apps/reader/lib/manual.ts and `slotBetween` in prefs.ts).
+/// The manual order (and `slotBetween` in Prefs.swift).
 public enum Manual {
   /// The least room between two places, below which a stretch is spaced out again.
   static let room = 1e-3

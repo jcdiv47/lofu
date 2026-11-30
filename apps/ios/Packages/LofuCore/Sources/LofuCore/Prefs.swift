@@ -1,6 +1,6 @@
 import Foundation
 
-/// How the library is arranged on this device (port of apps/reader/lib/prefs.ts).
+/// How the library is arranged on this device.
 public enum CollectionSort: String, Codable, CaseIterable, Sendable {
   case manual, name, count
 }
@@ -310,7 +310,7 @@ public enum Arrange {
   static let room = 1e-3
 
   /// The new places a drop of `b` at `index` of `order` (its source's manual
-  /// order, without it) gives: those that change (apps/reader/lib/manual.ts).
+  /// order, without it) gives: those that change.
   public static func placesFor(_ b: Bookmark, in order: [Bookmark], at index: Int) -> [(
     id: String, sort: Double
   )] {

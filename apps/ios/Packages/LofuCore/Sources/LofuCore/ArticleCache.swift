@@ -1,11 +1,10 @@
 import Foundation
 import Observation
 
-/// Articles kept on the device for reading offline (port of
-/// apps/reader/lib/articles.ts): every article opened, and after each sync
-/// the ones `KeepMode` asks for, three at a time. Their pictures (images and
-/// formulas, in both inks) are kept beside them as files. Lives in
-/// Application Support, which the system doesn't clear.
+/// Articles kept on the device for reading offline: every article opened,
+/// and after each sync the ones `KeepMode` asks for, three at a time. Their
+/// pictures (images and formulas, in both inks) are kept beside them as
+/// files. Lives in Application Support, which the system doesn't clear.
 public final class ArticleFiles: @unchecked Sendable {
   public let root: URL
   private let fm = FileManager.default
@@ -119,7 +118,7 @@ public final class ArticleFiles: @unchecked Sendable {
   }
 }
 
-/// The inks formulas are kept in: both appearances' (`look.ts`).
+/// The inks formulas are kept in: both appearances' (`Look`).
 public enum Inks {
   public static let light = "#1f1b16"
   public static let dark = "#ece4d6"
