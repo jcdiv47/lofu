@@ -303,7 +303,7 @@ struct ReaderToolbar: ToolbarContent {
       Button {
         app.open(b, in: .app)
       } label: {
-        Label("Open original", systemImage: "safari")
+        Label("Open original", systemImage: "globe")
       }
       .help("Open Original (⌘O)")
       Button(role: .destructive) {
@@ -312,11 +312,18 @@ struct ReaderToolbar: ToolbarContent {
         Label(b.trashed ? "Delete permanently" : "Delete", systemImage: "trash")
       }
       .help(b.trashed ? "Delete Permanently (⌘⌫)" : "Move to Trash (⌘⌫)")
+    }
+    // More is its own circle, apart from the actions.
+    if #available(macOS 26.0, *) {
+      ToolbarSpacer(.fixed, placement: .primaryAction)
+    }
+    ToolbarItem(placement: .primaryAction) {
       Menu {
         BookmarkMenu(bookmark: b)
       } label: {
         Label("More", systemImage: "ellipsis")
       }
+      .menuIndicator(.hidden)
       .help("More")
     }
   }
