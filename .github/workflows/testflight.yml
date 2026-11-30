@@ -67,7 +67,8 @@ jobs:
       fail-fast: false
       matrix:
         app: ${{ fromJSON(needs.plan.outputs.apps) }}
-    runs-on: macos-26
+    # The apps need Xcode 27's Swift; macos-26 tops out at Xcode 26.6.
+    runs-on: xcode-27
     timeout-minutes: 45
     concurrency:
       group: testflight-${{ matrix.app }}
@@ -93,7 +94,10 @@ jobs:
             exit 1
           fi
 
-      - run: xcodebuild -version
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
       - run: brew install xcodegen && xcodegen generate
 
       - name: API key and export options
