@@ -306,6 +306,12 @@ struct ReaderToolbar: ToolbarContent {
         Label("Open original", systemImage: "globe")
       }
       .help("Open Original (⌘O)")
+      Button {
+        app.openInBrowser(b)
+      } label: {
+        Label("Open in browser", systemImage: "safari")
+      }
+      .help("Open in Browser (⇧⌘O)")
       Button(role: .destructive) {
         app.delete(b)
       } label: {
