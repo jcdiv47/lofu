@@ -126,6 +126,10 @@ For TestFlight from CI, set `MARKETING_VERSION` in `project.yml`, merge, then
 push an `ios/v<version>` tag, e.g. `git tag ios/v1.2.0 && git push origin
 ios/v1.2.0`. `.github/workflows/testflight.yml` checks the tag against
 `project.yml`, numbers the build from the run number, archives, and uploads.
+It builds as `dev.jcdiv47.lofu` (share extension `dev.jcdiv47.lofu.share`), the
+universal App Store Connect record the Mac app shares, instead of
+`app.lofu.reader`; pass `LOFU_BUNDLE_ID=dev.jcdiv47.lofu` when uploading by
+hand too.
 Tags are namespaced per app (`ios/v…`, `macos/v…`) because the repo also holds
 the server, web app, CLI and extension; no other tag starts it. *Run workflow*
 on the Actions tab uploads a branch without a tag. It needs the secrets listed
