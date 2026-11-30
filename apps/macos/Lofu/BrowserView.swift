@@ -72,45 +72,63 @@ struct BrowserView: View {
       .navigationTitle(model.title.isEmpty ? (b?.displayTitle ?? "") : model.title)
       .navigationSubtitle(model.url?.host() ?? b?.site ?? "")
       .onAppear { if let b, let u = URL(string: b.url) { model.open(u) } }
+      // The labelled Library button replaces the stack's own back chevron,
+      // which looked the same as the page's Back.
+      .navigationBarBackButtonHidden(true)
       .toolbar {
-        ToolbarItemGroup(placement: .navigation) {
+        ToolbarItem(placement: .navigation) {
           Button {
-            if model.canGoBack { model.webView.goBack() } else { app.back() }
+            app.back()
+          } label: {
+            Label("Library", systemImage: "chevron.backward").labelStyle(.titleAndIcon)
+          }
+          .help("Back to the Library (⌘[)")
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+          Button {
+            model.webView.goBack()
           } label: {
             Label("Back", systemImage: "chevron.backward")
           }
-          .help(model.canGoBack ? "Back" : "Back to the library")
+          .disabled(!model.canGoBack)
+          .help("Back")
           Button {
             model.webView.goForward()
           } label: {
             Label("Forward", systemImage: "chevron.forward")
           }
           .disabled(!model.canGoForward)
+          .help("Forward")
           Button {
             if model.loading { model.webView.stopLoading() } else { model.webView.reload() }
           } label: {
             Label(model.loading ? "Stop" : "Reload", systemImage: model.loading ? "xmark" : "arrow.clockwise")
           }
+          .help(model.loading ? "Stop" : "Reload")
         }
-        ToolbarItemGroup(placement: .primaryAction) {
-          Button {
-            app.back()
-          } label: {
-            Label("Close page", systemImage: "xmark.circle")
-          }
-          .help("Close Page")
+        if #available(macOS 26.0, *) {
+          ToolbarSpacer(.fixed, placement: .primaryAction)
+        }
+        ToolbarItem(placement: .primaryAction) {
           Button {
             if let u = model.url ?? b.flatMap({ URL(string: $0.url) }) { NSWorkspace.shared.open(u) }
           } label: {
             Label("Open in browser", systemImage: "safari")
           }
           .help("Open in Browser (⇧⌘O)")
-          if let b {
+        }
+        if #available(macOS 26.0, *) {
+          ToolbarSpacer(.fixed, placement: .primaryAction)
+        }
+        if let b {
+          ToolbarItem(placement: .primaryAction) {
             Menu {
               BookmarkMenu(bookmark: b)
             } label: {
               Label("More", systemImage: "ellipsis")
             }
+            .menuIndicator(.hidden)
+            .help("More")
           }
         }
       }
