@@ -124,15 +124,26 @@ jobs:
             # The App Store build ships under the iOS app's universal id.
             extra=(LOFU_BUNDLE_ID=dev.jcdiv47.lofu CODE_SIGN_STYLE=Automatic "CODE_SIGN_IDENTITY=Apple Development")
           fi
-          xcodebuild -project Lofu.xcodeproj -scheme Lofu -configuration Release \
-            -destination "generic/platform=$([ "$APP" = ios ] && echo iOS || echo macOS)" \
-            -archivePath build/Lofu.xcarchive \
-            DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" "${extra[@]}" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$ASC_KEY_PATH" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            archive
+          run_archive() {
+            xcodebuild -project Lofu.xcodeproj -scheme Lofu -configuration Release \
+              -destination "generic/platform=$([ "$APP" = ios ] && echo iOS || echo macOS)" \
+              -archivePath build/Lofu.xcarchive \
+              DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" "${extra[@]}" \
+              -allowProvisioningUpdates \
+              -authenticationKeyPath "$ASC_KEY_PATH" \
+              -authenticationKeyID "$ASC_KEY_ID" \
+              -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+              archive 2>&1 | tee "$RUNNER_TEMP/archive.log"
+            return "${PIPESTATUS[0]}"
+          }
+          # On a fresh runner Xcode can fetch a profile (here the share
+          # extension's) after the packaging step looked for it. It is on disk
+          # by the second try.
+          if ! run_archive; then
+            grep -q "Provisioning Profiles/.*cannot be found\|cannot be found: .*Provisioning Profiles" "$RUNNER_TEMP/archive.log" || exit 1
+            echo "::warning::provisioning profile wasn't on disk yet; archiving again"
+            run_archive
+          fi
 
       - name: Export and upload
         run: |
