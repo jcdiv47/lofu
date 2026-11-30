@@ -15,7 +15,10 @@ settings:
     SWIFT_VERSION: "6.0"
     MACOSX_DEPLOYMENT_TARGET: "15.0"
     MARKETING_VERSION: "1.2.0"
-    CURRENT_PROJECT_VERSION: "1"
+    CURRENT_PROJECT_VERSION: "2"
+    # The App Store build uses the iOS app's (universal) id, dev.jcdiv47.lofu,
+    # passed on the command line (see README.md).
+    LOFU_BUNDLE_ID: app.lofu.mac
 targets:
   Lofu:
     type: application
@@ -28,7 +31,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: lofu
-        PRODUCT_BUNDLE_IDENTIFIER: app.lofu.mac
+        PRODUCT_BUNDLE_IDENTIFIER: $(LOFU_BUNDLE_ID)
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: lofu
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
