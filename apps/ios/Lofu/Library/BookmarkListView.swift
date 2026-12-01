@@ -214,6 +214,9 @@ struct BookmarkListView: View {
     .padding(12)
     .frame(width: 320)
     .background(Look.card)
+    // The system hosts context-menu previews outside this view's hierarchy, so
+    // they don't inherit the environment; Cover reads AppModel and would trap.
+    .environment(model)
   }
 
   @ViewBuilder private func leadingSwipe(_ b: Bookmark) -> some View {
