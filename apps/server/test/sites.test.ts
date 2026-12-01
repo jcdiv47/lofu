@@ -3,6 +3,7 @@ import type { Fetcher, FetchResult, TextResponse } from "../src/extract/fetch.ts
 import { github } from "../src/extract/sites/github.ts";
 import { siteFor } from "../src/extract/sites/index.ts";
 import { weibo, weiboPostId } from "../src/extract/sites/weibo.ts";
+import { youtubeVideoId } from "../src/extract/sites/youtube.ts";
 import { ARTICLE_HTML } from "./fixtures.ts";
 import { setupServer } from "./harness.ts";
 
@@ -29,6 +30,7 @@ describe("siteFor", () => {
     expect(siteFor("https://github.com/a/b")?.name).toBe("github");
     expect(siteFor("https://zhuanlan.zhihu.com/p/1")?.name).toBe("zhihu");
     expect(siteFor("https://www.v2ex.com/t/1")?.name).toBe("v2ex");
+    expect(siteFor("https://youtu.be/hORDMRY_bZ0")?.name).toBe("youtube");
     expect(siteFor("http://xhslink.com/abc")?.name).toBe("xiaohongshu");
     expect(siteFor("https://notgithub.com/a/b")).toBeNull();
     expect(siteFor("https://example.com/")).toBeNull();
@@ -347,6 +349,37 @@ describe("v2ex", () => {
     expect(b.content).toContain("#1 J3ho");
     expect(b.content).toContain("试试 shortery");
     expect(b.content).not.toContain("热门节点");
+  });
+});
+
+describe("youtube", () => {
+  test("finds the video in every URL form", () => {
+    const id = (u: string) => youtubeVideoId(new URL(u));
+    expect(id("https://www.youtube.com/watch?v=8q0pwh98qmU&t=10")).toBe("8q0pwh98qmU");
+    expect(id("https://youtu.be/hORDMRY_bZ0?is=C9XeIQBdT3WH-tb_")).toBe("hORDMRY_bZ0");
+    expect(id("https://m.youtube.com/shorts/abcdefghijk")).toBe("abcdefghijk");
+    expect(id("https://www.youtube.com/live/abcdefghijk?si=x")).toBe("abcdefghijk");
+    expect(id("https://www.youtube.com/@channel")).toBeNull();
+    expect(id("https://www.youtube.com/watch?v=short")).toBeNull();
+  });
+
+  const page = (ogImage: string) => `<html><head><title>Designing a composer - YouTube</title>
+<meta property="og:image" content="${ogImage}"></head><body><article>${filler("composers")}</article></body></html>`;
+
+  test("a capture with the home page's stale head gets the video's own thumbnail", async () => {
+    const b = await saveRendered(
+      "https://www.youtube.com/watch?v=8q0pwh98qmU",
+      page("https://www.youtube.com/img/desktop/yt_1200.png"),
+    );
+    expect(b.coverUrl).toBe("https://i.ytimg.com/vi/8q0pwh98qmU/hqdefault.jpg");
+  });
+
+  test("the page's image is kept when it is this video's", async () => {
+    const b = await saveRendered(
+      "https://youtu.be/hORDMRY_bZ0",
+      page("https://i.ytimg.com/vi/hORDMRY_bZ0/maxresdefault.jpg"),
+    );
+    expect(b.coverUrl).toBe("https://i.ytimg.com/vi/hORDMRY_bZ0/maxresdefault.jpg");
   });
 });
 
