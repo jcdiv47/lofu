@@ -53,7 +53,9 @@ self.onmessage = async (ev: MessageEvent<ExtractRequest>) => {
       fix = site.transform(document as unknown as SiteDocument, new URL(url));
       input = document;
     }
-    const r = await Defuddle(input, url);
+    // A page a site rebuilt is final: Defuddle's network extractors (X's
+    // goes to a third-party API) must not replace it, and workers don't fetch.
+    const r = await Defuddle(input, url, fix ? { useAsync: false } : undefined);
     const { markdown, figures } = convertArticle(r.content, url);
     const text = markdownToText(markdown);
     const meta = fix?.meta;

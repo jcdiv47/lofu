@@ -40,6 +40,8 @@ export interface RequestOptions {
   userAgent?: string;
   /** Extra headers; `accept` overrides the HTML default. */
   headers?: Record<string, string>;
+  /** For APIs that want a bodiless POST (X's guest token); pages are always GET. */
+  method?: "GET" | "POST";
 }
 
 /** Response of `fetchText`: any status, body read as text. */
@@ -168,6 +170,7 @@ export class Fetcher {
    */
   private request(url: string, req: RequestOptions = {}): Promise<Response> {
     const init: RequestInit = {
+      method: req.method ?? "GET",
       signal: AbortSignal.timeout(this.opts.timeoutMs),
       headers: {
         "user-agent": req.userAgent ?? USER_AGENT,
