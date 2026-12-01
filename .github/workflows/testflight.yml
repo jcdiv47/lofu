@@ -110,8 +110,9 @@ jobs:
           key="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
           printf '%s' "$ASC_KEY_P8" | base64 --decode > "$key"
           echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
-          # Above the build numbers set by hand before this workflow existed.
-          echo "BUILD_NUMBER=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
+          # Above the build numbers set by hand, the last of which was 106
+          # (uploaded outside this workflow after its run 5, build 105).
+          echo "BUILD_NUMBER=$((GITHUB_RUN_NUMBER + 101))" >> "$GITHUB_ENV"
           # The committed plist exports locally; here the export uploads.
           cp ExportOptions.plist "$RUNNER_TEMP/ExportOptions.plist"
           plutil -replace destination -string upload "$RUNNER_TEMP/ExportOptions.plist"
