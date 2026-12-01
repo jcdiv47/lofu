@@ -68,7 +68,7 @@ export function setupServer(overrides: Partial<Config> = {}) {
 
   beforeAll(() => {
     globalThis.fetch = offline;
-    sys.start();
+    return sys.start();
   });
   afterAll(async () => {
     if (withSearch && sys.indexer) {
