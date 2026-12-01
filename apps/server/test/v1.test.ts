@@ -93,10 +93,12 @@ describe("bookmark integrity", () => {
     const b = await saved("trashed");
     await api("PATCH", `/v1/bookmarks/${b.id}`, { trashed: true });
     const again = await api("POST", "/v1/bookmarks", { url: b.url });
-    expect([again.status, again.data.trashed]).toEqual([200, false]);
+    expect([again.status, again.data.trashed]).toEqual([201, false]);
+    const live = await api("POST", "/v1/bookmarks", { url: b.url });
+    expect(live.status).toBe(200);
     await api("PATCH", `/v1/bookmarks/${b.id}`, { trashed: true });
     const kept = await api("POST", "/v1/bookmarks", { url: b.url, trashed: true });
-    expect(kept.data.trashed).toBe(true);
+    expect([kept.status, kept.data.trashed]).toEqual([200, true]);
   });
 
   test("an empty title doesn't replace the title", async () => {

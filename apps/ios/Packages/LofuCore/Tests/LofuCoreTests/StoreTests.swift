@@ -227,6 +227,25 @@ import Testing
     #expect(server.requests.allSatisfy { $0.method == "GET" })
   }
 
+  @Test func savingATrashedOrDeletedLinkIsANewSave() async throws {
+    // The server brings a trashed (or deleted) bookmark back under its old id, with 201.
+    let server = FakeServer { method, path, body in
+      if path.hasPrefix("/v1/sync") {
+        return (200, page(cursor: 1, bookmarks: [bm("a", url: "https://example.com/p", trashed: true)]))
+      }
+      if method == "POST", path == "/v1/bookmarks" {
+        let o = try! JSONSerialization.jsonObject(with: body!) as! [String: Any]
+        return (201, json(bm("a", url: o["url"] as? String)))
+      }
+      return (200, ["skipDomains": [String]()])
+    }
+    let lib = try library(server)
+    await lib.sync()
+    let r = try await lib.add("https://example.com/p", into: .all)
+    #expect(!r.existing && r.bookmark.id == "a" && !r.bookmark.trashed)
+    #expect(lib.bookmarks.count == 1)
+  }
+
   @Test func anotherServerStartsAfresh() throws {
     let store = try LocalStore.inMemory()
     try store.setMeta("server", "http://old")

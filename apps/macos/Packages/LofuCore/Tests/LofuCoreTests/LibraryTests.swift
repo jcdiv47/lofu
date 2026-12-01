@@ -270,6 +270,23 @@ func makeLibrary(_ server: FakeServer) throws -> Library {
     #expect(other.existing && other.bookmark.id == "server-id")
     #expect(lib.bookmarks.count == 2)
   }
+
+  @Test func savingATrashedOrDeletedLinkIsANewSave() async throws {
+    // The server brings a trashed (or deleted) bookmark back under its old id, with 201.
+    let server = FakeServer()
+    server.handler = { method, path, _ in
+      if path.hasPrefix("/v1/sync") {
+        return (200, page(cursor: 1, bookmarks: [bookmarkJSON("a", url: "https://example.com/p", extra: ["trashed": true])]))
+      }
+      if method == "POST" { return (201, bookmarkJSON("a", url: "https://example.com/p", seq: 4)) }
+      return (200, ["skipDomains": [String]()])
+    }
+    let lib = try makeLibrary(server)
+    await lib.sync()
+    let r = try await lib.add(url: "https://example.com/p")
+    #expect(!r.existing && r.bookmark.id == "a" && !r.bookmark.trashed)
+    #expect(lib.bookmarks.count == 1)
+  }
 }
 
 @Suite struct StoreTests {
