@@ -79,6 +79,11 @@ apps/ios/
   reload/stop and Safari on the bottom glass bar, and the bookmark's menu
   under •••. Navigations to non-web schemes (`zhihu://`) are cancelled
   quietly, and WebKit's "interrupted" error isn't shown.
+- **YouTube videos** open in a player page instead of the site (unless
+  *Open bookmarks in* is Browser): YouTube's privacy-enhanced embed on black,
+  starting at the link's `t=`, loaded with the origin `https://<bundle id>/`
+  (the embed refuses no referrer, error 153, and youtube.com, error 152).
+  Safari opens the video on youtube.com; the reader stays in the menu.
 - **The share extension** reuses LofuCore (`Links.extractUrl`, `LoginStore`,
   `APIClient.create`). It saves to Unsorted, shows *Saved* or *Already saved*,
   then closes. When saving fails it shows why and offers *Try again*.

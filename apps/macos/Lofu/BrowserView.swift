@@ -4,6 +4,7 @@ import SwiftUI
 import WebKit
 
 /// The original page in the app, with Back, Forward, Reload and Open in Browser.
+/// A YouTube video plays in the app's own player page instead (see `YouTube`).
 @MainActor @Observable
 final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate {
   let webView: WKWebView
@@ -12,11 +13,16 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate {
   private(set) var loading = false
   private(set) var title = ""
   private(set) var url: URL?
+  /// The video the player page plays, when the bookmark is one.
+  private(set) var video: YouTube.Video?
+  private let playerOrigin = YouTube.origin(bundleId: Bundle.main.bundleIdentifier)
   @ObservationIgnored private var observers: [NSKeyValueObservation] = []
 
   override init() {
     let config = WKWebViewConfiguration()
     config.websiteDataStore = .default()
+    // Players' own full-screen buttons (YouTube's included).
+    config.preferences.isElementFullscreenEnabled = true
     webView = WKWebView(frame: .zero, configuration: config)
     super.init()
     webView.navigationDelegate = self
@@ -32,8 +38,20 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate {
     ]
   }
 
-  func open(_ url: URL) {
-    if webView.url == nil { webView.load(URLRequest(url: url)) }
+  func open(_ url: URL, title: String) {
+    guard webView.url == nil else { return }
+    if let v = YouTube.video(url.absoluteString) {
+      video = v
+      webView.loadHTMLString(YouTube.playerHTML(v, title: title), baseURL: playerOrigin)
+    } else {
+      webView.load(URLRequest(url: url))
+    }
+  }
+
+  /// The page being shown, as the web knows it: the player page is the video on YouTube.
+  var pageURL: URL? {
+    if let url, url.host() == playerOrigin.host(), let video { return video.watchURL }
+    return url
   }
 
   /// Links that open a new window open here instead.
@@ -70,8 +88,8 @@ struct BrowserView: View {
         if model.loading { ProgressView().progressViewStyle(.linear).tint(Palette.stamp).frame(height: 2) }
       }
       .navigationTitle(model.title.isEmpty ? (b?.displayTitle ?? "") : model.title)
-      .navigationSubtitle(model.url?.host() ?? b?.site ?? "")
-      .onAppear { if let b, let u = URL(string: b.url) { model.open(u) } }
+      .navigationSubtitle(model.pageURL?.host() ?? b?.site ?? "")
+      .onAppear { if let b, let u = URL(string: b.url) { model.open(u, title: b.displayTitle) } }
       // The labelled Library button replaces the stack's own back chevron,
       // which looked the same as the page's Back.
       .navigationBarBackButtonHidden(true)
@@ -111,7 +129,7 @@ struct BrowserView: View {
         }
         ToolbarItem(placement: .primaryAction) {
           Button {
-            if let u = model.url ?? b.flatMap({ URL(string: $0.url) }) { NSWorkspace.shared.open(u) }
+            if let u = model.pageURL ?? b.flatMap({ URL(string: $0.url) }) { NSWorkspace.shared.open(u) }
           } label: {
             Label("Open in browser", systemImage: "safari")
           }

@@ -21,7 +21,7 @@ apps/macos/
     BookmarkViews.swift       list / cards / headlines / moodboard, context menu, drag and drop
     ReaderView.swift          the article reader: highlights, orphans, failed pages
     ReaderWeb.swift           lofu-asset: scheme handler, the reader's page, the JS bridge
-    BrowserView.swift         the original page in a WKWebView
+    BrowserView.swift         the original page in a WKWebView; YouTube videos in a player page
     Sheets.swift              add, edit, name sheets; first-launch connect
     SettingsView.swift        Settings (⌘,): Connection, Reading, Offline
     Theme.swift               the catalog-card palette for both appearances

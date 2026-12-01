@@ -6,7 +6,8 @@ import WebKit
 /// The page in the app (screens/Browser.tsx): back, forward, reload and
 /// Safari on a bar of glass along the bottom, the bookmark's menu in the
 /// header. A page that tries to hand the reader to its app (`zhihu://…`)
-/// stays where it is; that refusal isn't shown as an error.
+/// stays where it is; that refusal isn't shown as an error. A YouTube video
+/// plays in the app's own player page instead (see `YouTube`).
 @MainActor @Observable
 final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate {
   var canGoBack = false
@@ -16,12 +17,17 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate {
   var title = ""
   var error: String?
   @ObservationIgnored var webView: WKWebView?
+  /// The video the player page plays, when the bookmark is one.
+  @ObservationIgnored private(set) var video: YouTube.Video?
+  private let playerOrigin = YouTube.origin(bundleId: Bundle.main.bundleIdentifier)
   @ObservationIgnored private var observers: [NSKeyValueObservation] = []
 
-  func make(_ url: URL) -> WKWebView {
+  func make(_ url: URL, title: String) -> WKWebView {
     if let webView { return webView }
     let config = WKWebViewConfiguration()
     config.allowsInlineMediaPlayback = true
+    // Players' own full-screen buttons (YouTube's included).
+    config.preferences.isElementFullscreenEnabled = true
     let web = WKWebView(frame: .zero, configuration: config)
     web.allowsBackForwardNavigationGestures = true
     web.navigationDelegate = self
@@ -34,9 +40,22 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate {
       web.observe(\.estimatedProgress) { [weak self] w, _ in Task { @MainActor in self?.progress = w.estimatedProgress } },
       web.observe(\.title) { [weak self] w, _ in Task { @MainActor in self?.title = w.title ?? "" } },
     ]
-    web.load(URLRequest(url: url))
+    if let v = YouTube.video(url.absoluteString) {
+      video = v
+      web.backgroundColor = .black
+      web.loadHTMLString(YouTube.playerHTML(v, title: title), baseURL: playerOrigin)
+    } else {
+      web.load(URLRequest(url: url))
+    }
     webView = web
     return web
+  }
+
+  /// The page being shown, as the web knows it: the player page is the video on YouTube.
+  var pageURL: URL? {
+    let url = webView?.url
+    if let url, url.host() == playerOrigin.host(), let video { return video.watchURL }
+    return url
   }
 
   func webView(
@@ -76,7 +95,8 @@ final class BrowserModel: NSObject, WKNavigationDelegate, WKUIDelegate {
 struct BrowserContainer: UIViewRepresentable {
   let browser: BrowserModel
   let url: URL
-  func makeUIView(context: Context) -> WKWebView { browser.make(url) }
+  let title: String
+  func makeUIView(context: Context) -> WKWebView { browser.make(url, title: title) }
   func updateUIView(_ view: WKWebView, context: Context) {}
 }
 
@@ -90,7 +110,7 @@ struct BrowserView: View {
     let b = model.library.bookmark(bookmarkId)
     Group {
       if let b, let url = URL(string: b.url) {
-        BrowserContainer(browser: browser, url: url)
+        BrowserContainer(browser: browser, url: url, title: b.displayTitle)
           .ignoresSafeArea(edges: .bottom)
           .overlay(alignment: .top) {
             if browser.loading {
@@ -142,7 +162,7 @@ struct BrowserView: View {
           .accessibilityLabel(browser.loading ? "Stop" : "Reload")
           Spacer()
           Button {
-            if let u = browser.webView?.url ?? URL(string: b.url) { UIApplication.shared.open(u) }
+            if let u = browser.pageURL ?? URL(string: b.url) { UIApplication.shared.open(u) }
           } label: {
             Image(systemName: "safari")
           }

@@ -162,9 +162,11 @@ final class AppModel {
     }
   }
 
-  /// Opens a bookmark as Settings › Open bookmarks in says (sites opened as pages have no reader).
+  /// Opens a bookmark as Settings › Open bookmarks in says (sites opened as
+  /// pages have no reader; YouTube videos open in the player, the reader a menu item away).
   func open(_ b: Bookmark) {
-    let how: OpenIn = library.opensAsPage(b) && prefs.openIn == .reader ? .app : prefs.openIn
+    let page = library.opensAsPage(b) || YouTube.video(b.url) != nil
+    let how: OpenIn = page && prefs.openIn == .reader ? .app : prefs.openIn
     switch how {
     case .reader: push(.reader(b.id))
     case .app: push(.web(b.id))

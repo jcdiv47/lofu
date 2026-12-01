@@ -235,10 +235,13 @@ final class AppModel {
   // MARK: Opening
 
   /// Opens a bookmark as Settings says (or as asked): the reader, the page in
-  /// the app, or the system's browser. Sites opened as pages skip the reader.
+  /// the app, or the system's browser. Sites opened as pages skip the reader,
+  /// and YouTube videos open in the player (the reader is a menu item away).
   func open(_ b: Bookmark, in way: OpenIn? = nil) {
     var how = way ?? prefs.openIn
-    if how == .reader && library.opensAsPage(b) { how = .app }
+    // "Open in Reader" asks for the reader by name; only the default sends videos to the player.
+    let video = way == nil && YouTube.video(b.url) != nil
+    if how == .reader && (library.opensAsPage(b) || video) { how = .app }
     switch how {
     case .reader: path = [.reader(b.id)]
     case .app: path = [.original(b.id)]
