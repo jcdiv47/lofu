@@ -56,7 +56,20 @@ export function setupServer(overrides: Partial<Config> = {}) {
     return { status: res.status, data, res };
   }
 
-  beforeAll(() => sys.start());
+  // Tests stay off the internet: a background job probing a real image host
+  // (sinaimg.cn in the Weibo fixtures) kept `runner.idle()` waiting in CI
+  // until the probe timed out, failing the tests that came after it.
+  const realFetch = globalThis.fetch;
+  const offline = Object.assign((input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.hostname === "localhost" || url.hostname === "127.0.0.1") return realFetch(input, init);
+    return Promise.reject(new Error(`tests don't fetch from the internet: ${url.href}`));
+  }, realFetch) as typeof fetch;
+
+  beforeAll(() => {
+    globalThis.fetch = offline;
+    return sys.start();
+  });
   afterAll(async () => {
     if (withSearch && sys.indexer) {
       await fetch(`${process.env.MEILI_URL}/indexes/${sys.indexer.index}`, {
@@ -65,6 +78,7 @@ export function setupServer(overrides: Partial<Config> = {}) {
       });
     }
     await sys.stop();
+    globalThis.fetch = realFetch;
     site.stop(true);
     rmSync(imageCacheDir, { recursive: true, force: true });
   });
