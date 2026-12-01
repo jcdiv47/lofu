@@ -45,8 +45,9 @@ public final class Library {
   @ObservationIgnored private var syncTask: Task<Void, Never>?
   @ObservationIgnored private var refusedIds = Set<String>()
   @ObservationIgnored private var refusedCollections = false
-  /// Bookmarks made here that the server answered with another of its own (already saved).
-  @ObservationIgnored private var createdAs: [String: String] = [:]
+  /// Bookmarks made here that the server answered with another of its own: already
+  /// saved, or brought back from the Trash or a deletion (not `existing`).
+  @ObservationIgnored private var createdAs: [String: (id: String, existing: Bool)] = [:]
 
   public struct TagCount: Hashable, Sendable, Identifiable {
     public var name: String
@@ -169,7 +170,8 @@ public final class Library {
   /// The bookmark already saved for a URL, compared as the server compares them.
   public func saved(for url: String) -> Bookmark? {
     guard let key = URLNormalize.key(url) else { return nil }
-    return bookmarks.first { URLNormalize.key($0.url) == key }
+    // One in the Trash isn't saved: saving it again takes it out.
+    return bookmarks.first { !$0.trashed && URLNormalize.key($0.url) == key }
   }
 
   /// Whether a bookmark opens as its page, never in the reader.
@@ -424,14 +426,15 @@ public final class Library {
     guard let api else { throw APIError.notConfigured }
     switch op {
     case .create(let id, let url, let fields):
-      let b = try await api.create(url: url, fields: fields, id: id)
+      let (b, created) = try await api.create(url: url, fields: fields, id: id)
       if b.id != id {
-        // Already saved: the server's bookmark takes the place of the one
-        // made here, and the changes waiting for it go to the server's.
+        // The server's bookmark takes the place of the one made here (already
+        // saved, or one it brought back under its old id), and the changes
+        // waiting for it go to the server's.
         bookmarksById[id] = nil
         store.deleteBookmark(id)
         outbox = outbox.map { $0.renamingBookmark(id, to: b.id) }
-        createdAs[id] = b.id
+        createdAs[id] = (b.id, !created)
       }
       let local = Outbox.overlay(b, Array(outbox.dropFirst())) ?? b
       bookmarksById[b.id] = local
@@ -602,10 +605,9 @@ public final class Library {
         self?.bookmarksById[id] = nil
         self?.store.deleteBookmark(id)
       })
-    if let other = createdAs.removeValue(forKey: id), let b = bookmarksById[other] {
-      return Added(bookmark: b, existing: true)
-    }
-    let b = bookmarksById[id] ?? local
+    let answer = createdAs.removeValue(forKey: id)
+    let b = bookmarksById[answer?.id ?? id] ?? local
+    if answer?.existing == true { return Added(bookmark: b, existing: true) }
     if b.contentStatus == .pending && !offline { scheduleFollowUpSyncs() }
     return Added(bookmark: b, existing: false)
   }

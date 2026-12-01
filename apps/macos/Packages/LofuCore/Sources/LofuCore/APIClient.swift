@@ -205,14 +205,21 @@ public final class APIClient: Sendable {
     var favorite: Bool?
   }
 
+  /// `created` is false when the URL was already saved (HTTP 200); a new
+  /// bookmark, or one brought back from the Trash or a deletion, is 201.
   public func create(url: String, fields: CreateFields = .init(), id: String? = nil) async throws
-    -> Bookmark
+    -> (bookmark: Bookmark, created: Bool)
   {
-    try await request(
-      "POST", "/v1/bookmarks",
-      body: CreateBody(
+    let body = try APIClient.encoder.encode(
+      CreateBody(
         id: id, url: url, tags: fields.tags, collectionId: fields.collectionId,
         favorite: fields.favorite))
+    let (out, res) = try await raw("POST", "/v1/bookmarks", body: body)
+    do {
+      return (try JSONDecoder().decode(Bookmark.self, from: out), res.statusCode == 201)
+    } catch {
+      throw APIError.decoding(String(describing: error))
+    }
   }
 
   public func bookmark(_ id: String) async throws -> Bookmark {

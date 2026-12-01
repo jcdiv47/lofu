@@ -80,6 +80,9 @@ public final class Library {
   @ObservationIgnored private var refusals: [Int: Error] = [:]
   @ObservationIgnored private var refetchIds: Set<String> = []
   @ObservationIgnored private var needsFullPull = false
+  /// Bookmarks made here that the server answered with another of its own: already
+  /// saved, or brought back from the Trash or a deletion (not `existing`).
+  @ObservationIgnored private var createdAs: [String: (id: String, existing: Bool)] = [:]
   @ObservationIgnored private var cursor = 0
   @ObservationIgnored private var generation: String?
 
@@ -203,7 +206,8 @@ public final class Library {
   /// The bookmark already saved for a URL, compared as the server compares them.
   public func savedFor(_ url: String) -> Bookmark? {
     guard let key = URLKey.key(url) else { return nil }
-    return bookmarks.first { URLKey.key($0.url) == key }
+    // One in the Trash isn't saved: saving it again takes it out.
+    return bookmarks.first { !$0.trashed && URLKey.key($0.url) == key }
   }
 
   /// A cover's URL to load: the server's proxy where it gives one.
@@ -431,10 +435,12 @@ public final class Library {
     switch op {
     case .create(let id, let url, var fields):
       fields.id = id
-      let (b, _) = try await client.create(url, fields: fields)
+      let (b, created) = try await client.create(url, fields: fields)
       if b.id != id {
-        // Already saved: the server's bookmark takes the place of this one,
-        // and the changes waiting for it go to the server's.
+        // The server's bookmark takes the place of this one (already saved,
+        // or one it brought back under its old id), and the changes waiting
+        // for it go to the server's.
+        createdAs[id] = (b.id, !created)
         try? store.delete(bookmark: id)
         byId[id] = nil
         for i in outbox.indices {
@@ -625,8 +631,10 @@ public final class Library {
       collectionId: fields.collectionId, favorite: fields.favorite ?? false, createdAt: now)
     put([b])
     try await perform(.create(id: id, url: url, fields: fields))
-    // Already saved on the server under another id (a short link to a saved page).
-    let final = byId[id] ?? bookmarks.first { URLKey.key($0.url) == URLKey.key(url) } ?? b
+    // The server may answer with its own bookmark (a short link to a saved
+    // page, or one brought back from the Trash or a deletion).
+    let answer = createdAs.removeValue(forKey: id)
+    let final = byId[answer?.id ?? id] ?? b
     if final.contentStatus == .pending && !offline {
       Task {
         try? await Task.sleep(for: .seconds(3))
@@ -635,7 +643,7 @@ public final class Library {
         await self.sync()
       }
     }
-    return (final, final.id != id)
+    return (final, answer?.existing ?? false)
   }
 
   public func update(_ id: String, _ patch: BookmarkPatch) async throws {
