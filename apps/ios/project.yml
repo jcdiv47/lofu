@@ -62,6 +62,9 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        # Videos and audio in pages keep playing when the app leaves the screen.
+        UIBackgroundModes:
+          - audio
         # A lofu server is often plain http on a home network or a tailnet.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true

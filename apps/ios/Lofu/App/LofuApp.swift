@@ -9,6 +9,7 @@ struct LofuApp: App {
     // Covers and favicons: kept by the system's URL cache between launches.
     URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 512 << 20)
     Appearance.apply()
+    MediaPlayback.configureAudioSession()
   }
 
   var body: some Scene {

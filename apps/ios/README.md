@@ -84,6 +84,15 @@ apps/ios/
   starting at the link's `t=`, loaded with the origin `https://<bundle id>/`
   (the embed refuses no referrer, error 153, and youtube.com, error 152).
   Safari opens the video on youtube.com; the reader stays in the menu.
+- **Media in pages** (`Reader/MediaPlayback.swift`): the `audio` background
+  mode and a `.playback` session, so sound ignores the silent switch and
+  audio keeps playing when the app is left. WebKit pauses a *video* in the
+  background unless it floats, so a script in every frame (its own content
+  world, out of the page's sight) reports a playing video, even in YouTube's
+  cross-origin iframe; the bottom bar then offers Picture in Picture, and
+  leaving the app floats it (back inline on return). The Simulator has no
+  PiP (`isPictureInPictureSupported` is false), so the button is hidden
+  there: try it on a device.
 - **The share extension** reuses LofuCore (`Links.extractUrl`, `LoginStore`,
   `APIClient.create`). It saves to Unsorted, shows *Saved* or *Already saved*,
   then closes. When saving fails it shows why and offers *Try again*.
