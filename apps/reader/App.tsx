@@ -5,11 +5,11 @@ import {
   computed,
   effect,
   type JSX,
-  keyboardFrame,
   lifecycle,
   mount,
   platform,
   Scroll,
+  type Signal,
   signal,
   Text,
   untracked,
@@ -18,10 +18,11 @@ import {
   windowSize,
 } from "nsh";
 import { createNavStack, Dialog, NavPage, NavStack } from "nsh/base";
-import { isAvailable, Menu, titleBar } from "nsh/desktop";
+import { isAvailable, Menu, titleBar, Window } from "nsh/desktop";
 import { AddBookmark } from "./components/AddBookmark";
 import { EditBookmark } from "./components/EditBookmark";
 import { PromptHost, prompting } from "./components/Prompt";
+import { PhoneSheet } from "./components/Sheet";
 import { GlassTint, RoundGlassButton } from "./components/ui";
 import {
   deleteBookmark,
@@ -42,6 +43,7 @@ import type { Bookmark } from "./lib/api";
 import { loadSettings, shareLogin } from "./lib/api";
 import { fonts, glass, hasGlass, look } from "./lib/look";
 import { prefs, setPrefs } from "./lib/prefs";
+import { screen } from "./lib/session";
 import {
   bookmark as current,
   reset,
@@ -57,7 +59,13 @@ import { Browser } from "./screens/Browser";
 import { Home } from "./screens/Home";
 import { Library } from "./screens/Library";
 import { Reader } from "./screens/Reader";
-import { Settings } from "./screens/Settings";
+import {
+  Connect,
+  PhoneSettings,
+  SettingsPanes,
+  type SettingsTab,
+  tabTitle,
+} from "./screens/Settings";
 import { Sources } from "./screens/Sidebar";
 
 type Route =
@@ -65,9 +73,7 @@ type Route =
   | { name: "library"; source: Source; query?: string }
   | { name: "reader"; bookmark: Bookmark }
   /** A bookmark's page, which keeps the bookmark for its ••• menu. */
-  | { name: "browser"; url: string; domain: string; bookmark: Bookmark }
-  | { name: "add"; source: Source }
-  | { name: "edit"; bookmark: Bookmark };
+  | { name: "browser"; url: string; domain: string; bookmark: Bookmark };
 
 /**
  * The desktop's pages: the library, whose source is the sidebar's (one page
@@ -134,7 +140,7 @@ const wide = computed(() => macWindow || (platform.idiom !== "phone" && windowSi
 const pageAnimation = platform.os === "ios" || platform.os === "android" ? "default" : "none";
 
 function App() {
-  const ready = signal<"settings" | "app" | null>(null);
+  const ready = screen;
   cleanup(listenForShares());
   void loadSettings()
     .then((s) => {
@@ -175,7 +181,7 @@ function App() {
       {() => {
         const r = ready();
         if (!r) return null;
-        if (r === "settings") return <Settings first onDone={onConnected} />;
+        if (r === "settings") return <Connect first onDone={onConnected} />;
         return wide() ? <Desktop onReconnect={onConnected} /> : <Phone onReconnect={onConnected} />;
       }}
       {() =>
@@ -219,6 +225,7 @@ function Desktop(props: { onReconnect: () => void }) {
    */
   const nav = createNavStack<DesktopRoute>([{ name: "library" }]);
   const settingsOpen = signal(false);
+  const settingsTab = signal<SettingsTab>("connection");
   const adding = signal(false);
   const editing = signal<Bookmark | null>(null);
   // What the add and edit dialogs show stays until their fade out ends
@@ -245,7 +252,10 @@ function Desktop(props: { onReconnect: () => void }) {
   // The window toolbar's leading items line up with the content (`lib/toolbar.ts`).
   effect(() => contentLeft.set(sidebarShown() ? SIDEBAR + INSET : titleBar().left));
   // The window toolbar can't be covered by a dialog: it waits while one is open.
-  effect(() => toolbarBlocked.set(settingsOpen() || !!editing() || adding() || prompting()));
+  // Settings is a window of its own on the Mac: the library's toolbar stays.
+  effect(() =>
+    toolbarBlocked.set((settingsOpen() && !macWindow) || !!editing() || adding() || prompting()),
+  );
   cleanup(() => toolbarBlocked.set(false));
   const select = (s: Source) =>
     batch(() => {
@@ -372,29 +382,12 @@ function Desktop(props: { onReconnect: () => void }) {
           }}
         </NavStack>
       </View>
-      <GlassDialog
+      <SettingsHost
         open={settingsOpen()}
+        tab={settingsTab}
         onClose={() => settingsOpen.set(false)}
-        backdropClass="bg-black/40"
-        class="m-auto w-[500px] overflow-hidden rounded-[26px]"
-        // Taller than a short window: it scrolls inside it.
-        style={{
-          ...glass(),
-          borderCurve: "continuous",
-          maxHeight: dialogMaxHeight(),
-        }}
-      >
-        <GlassTint radius={26} color={look().sheetTint} />
-        <Scroll class="shrink" keyboardShouldPersistTaps="handled">
-          <Settings
-            onCancel={() => settingsOpen.set(false)}
-            onDone={() => {
-              settingsOpen.set(false);
-              props.onReconnect();
-            }}
-          />
-        </Scroll>
-      </GlassDialog>
+        onReconnect={props.onReconnect}
+      />
       <GlassDialog
         open={!!editing()}
         onClose={() => editing.set(null)}
@@ -402,16 +395,14 @@ function Desktop(props: { onReconnect: () => void }) {
           if (!untracked(editing)) edited.set(null);
         }}
         backdropClass="bg-black/25"
-        class="m-auto w-[480px] overflow-hidden rounded-[26px]"
-        style={{ ...glass(), borderCurve: "continuous" }}
+        class={dialogClass(480)}
+        style={dialogStyle()}
       >
-        <GlassTint radius={26} />
+        <GlassTint radius={18} color={look().sheetTint} />
         <If when={edited()}>
           {(b) => (
-            <View class="gap-5 p-6">
-              <Text class="text-ink" style={{ fontSize: 19, fontWeight: "700" }}>
-                Edit bookmark
-              </Text>
+            <View class="gap-4 p-5">
+              <DialogTitle text="Edit Bookmark" />
               <EditBookmark
                 b={b()}
                 onCancel={() => editing.set(null)}
@@ -428,15 +419,13 @@ function Desktop(props: { onReconnect: () => void }) {
           if (!untracked(adding)) addShown.set(false);
         }}
         backdropClass="bg-black/25"
-        class="m-auto w-[440px] overflow-hidden rounded-[26px]"
-        style={{ ...glass(), borderCurve: "continuous" }}
+        class={dialogClass(440)}
+        style={dialogStyle()}
       >
-        <GlassTint radius={26} />
+        <GlassTint radius={18} color={look().sheetTint} />
         <If when={addShown()}>
-          <View class="gap-5 p-6">
-            <Text class="text-ink" style={{ fontSize: 19, fontWeight: "700" }}>
-              Add bookmark
-            </Text>
+          <View class="gap-4 p-5">
+            <DialogTitle text="New Bookmark" />
             <AddBookmark
               source={source()}
               onCancel={() => adding.set(false)}
@@ -446,6 +435,76 @@ function Desktop(props: { onReconnect: () => void }) {
         </If>
       </GlassDialog>
     </View>
+  );
+}
+
+/** The Mac's small dialogs (New Bookmark, Edit Bookmark): a card of paper-tinted glass. */
+const dialogClass = (width: number) => `m-auto w-[${width}px] overflow-hidden rounded-[18px]`;
+const dialogStyle = (): ViewStyle => ({ ...glass(), borderCurve: "continuous" });
+
+/** A small dialog's title, at its top left, as the Mac's sheets have it. */
+function DialogTitle(props: { text: string }) {
+  return (
+    <Text class="text-ink" style={{ fontSize: 13, fontWeight: "700" }}>
+      {props.text}
+    </Text>
+  );
+}
+
+/**
+ * Settings on a desktop: on the Mac a window of its own (⌘,), with the
+ * system's title bar naming the tab shown; elsewhere (the web, an iPad's
+ * wide layout) a dialog over the library, with Done.
+ */
+function SettingsHost(props: {
+  open: boolean;
+  tab: Signal<SettingsTab>;
+  onClose: () => void;
+  onReconnect: () => void;
+}) {
+  const panes = (onDone?: () => void) => (
+    <SettingsPanes
+      tab={props.tab}
+      onTab={(t) => props.tab.set(t)}
+      onReconnect={props.onReconnect}
+      onDone={onDone}
+    />
+  );
+  if (macWindow)
+    return (
+      <Window
+        id="settings"
+        open={props.open}
+        onOpenChange={(e) => {
+          if (!e.open) props.onClose();
+        }}
+        title={tabTitle(props.tab())}
+        kind="normal"
+        defaultSize={{ width: 560, height: 460 }}
+        defaultPosition="center"
+        minimizable={false}
+        maximizable={false}
+        resizable={false}
+        sizeToContent="height"
+        closeOnEscape
+      >
+        {panes()}
+      </Window>
+    );
+  return (
+    <GlassDialog
+      open={props.open}
+      onClose={props.onClose}
+      backdropClass="bg-black/40"
+      class="m-auto w-[560px] overflow-hidden rounded-[18px]"
+      // Taller than a short window: it scrolls inside it.
+      style={{ ...glass(), borderCurve: "continuous", maxHeight: dialogMaxHeight() }}
+    >
+      <GlassTint radius={18} color={look().sheetTint} />
+      <Scroll class="shrink" keyboardShouldPersistTaps="handled">
+        {panes(props.onClose)}
+      </Scroll>
+    </GlassDialog>
   );
 }
 
@@ -624,13 +683,30 @@ function useMenuBar(app: {
 
 /** Library → bookmarks → reader, as a native stack that opens on the Library page. */
 function Phone(props: { onReconnect: () => void }) {
-  const nav = createNavStack<Route | { name: "settings" }>([{ name: "sources" }]);
+  const nav = createNavStack<Route>([{ name: "sources" }]);
   /** The Library page's "…" menu: the system bar's button opens it on iOS. */
   const homeMenu = signal(false);
   /** The Library page's search has text: its bar's buttons give way. */
   const homeSearching = signal(false);
+  // Settings, Add and Edit are sheets over the page they came from. What a
+  // sheet shows stays until its slide out ends (`onGone`).
+  const settingsOpen = signal(false);
+  const adding = signal<Source | null>(null);
+  const addingShown = signal<Source | null>(null);
+  const editing = signal<Bookmark | null>(null);
+  const editingShown = signal<Bookmark | null>(null);
+  const add = (s: Source) =>
+    batch(() => {
+      addingShown.set(s);
+      adding.set(s);
+    });
   useOpeners((r) => nav.push(r));
-  setEditor((b) => nav.push({ name: "edit", bookmark: b }));
+  setEditor((b) =>
+    batch(() => {
+      editingShown.set(b);
+      editing.set(b);
+    }),
+  );
   cleanup(() => setEditor(null));
   // No header background: iOS 26 draws its bar as Liquid Glass over the page,
   // with the content scrolling under it; the app only tints it.
@@ -638,297 +714,284 @@ function Phone(props: { onReconnect: () => void }) {
   /** Pages that keep an opaque bar (forms, the web view) draw it in the paper. */
   const solidHeaderClass = `bg-paper ${headerClass}`;
   return (
-    <NavStack state={nav} class="flex-1 bg-paper">
-      {(route) => {
-        switch (route.name) {
-          case "sources":
-            return (
-              <NavPage
-                animation={pageAnimation}
-                // iOS: no title in the bar; the page draws its own, large, in serif.
-                title={platform.os === "ios" ? "" : "Library"}
-                // iOS keeps its bar, transparent and untitled (the page draws
-                // its large title): Settings and the menu are the system's
-                // own glass buttons. Leaving a page whose bar is hidden would
-                // lay out the next page's large title without its margin.
-                headerVisible={platform.os === "ios"}
-                headerTransparent
-                headerTitle={<View />}
-                headerBackTitle="Library"
-                headerClass={headerClass}
-                ios={
-                  homeSearching()
-                    ? {}
-                    : { headerLeftSymbol: "gearshape", headerRightSymbol: "ellipsis" }
-                }
-                headerLeft={
-                  <View
-                    role="button"
-                    accessibilityLabel="Settings"
-                    testID="settings"
-                    onPress={() => nav.push({ name: "settings" })}
-                  />
-                }
-                headerRight={
-                  <View
-                    role="button"
-                    accessibilityLabel="More"
-                    testID="home-menu"
-                    onPress={() => homeMenu.set(true)}
-                  />
-                }
-                class="bg-paper"
-              >
-                <Home
-                  menu={homeMenu}
-                  systemBar={platform.os === "ios"}
-                  onSelect={(s) => nav.push({ name: "library", source: s })}
-                  onSettings={() => nav.push({ name: "settings" })}
-                  onSearch={(query) =>
-                    nav.push({ name: "library", source: { kind: "all" }, query })
+    <>
+      <NavStack state={nav} class="flex-1 bg-paper">
+        {(route) => {
+          switch (route.name) {
+            case "sources":
+              return (
+                <NavPage
+                  animation={pageAnimation}
+                  // iOS: no title in the bar; the page draws its own, large, in serif.
+                  title={platform.os === "ios" ? "" : "Library"}
+                  // iOS keeps its bar, transparent and untitled (the page draws
+                  // its large title): Settings and the menu are the system's
+                  // own glass buttons. Leaving a page whose bar is hidden would
+                  // lay out the next page's large title without its margin.
+                  headerVisible={platform.os === "ios"}
+                  headerTransparent
+                  headerTitle={<View />}
+                  headerBackTitle="Library"
+                  headerClass={headerClass}
+                  ios={
+                    homeSearching()
+                      ? {}
+                      : { headerLeftSymbol: "gearshape", headerRightSymbol: "ellipsis" }
                   }
-                  onAdd={() => nav.push({ name: "add", source: { kind: "all" } })}
-                  onSearching={(on) => homeSearching.set(on)}
-                />
-              </NavPage>
-            );
-          case "library": {
-            /** The list's ••• menu: View, Sort by, Filter, Show in … (`components/ListControls.tsx`). */
-            const listMenu = signal(false);
-            /** A filter is on: the bar's button says so, filled, in place of •••. */
-            const listFiltered = signal(false);
-            return (
-              <NavPage
-                animation={pageAnimation}
-                title={sourceTitle(route.source)}
-                headerLargeTitle={platform.os === "ios"}
-                headerTransparent={platform.os === "ios"}
-                headerClass={headerClass}
-                class="bg-paper"
-                ios={{
-                  headerRightSymbol: listFiltered()
-                    ? "line.3.horizontal.decrease.circle.fill"
-                    : "ellipsis",
-                }}
-                headerRight={
-                  <View
-                    role="button"
-                    accessibilityLabel="View, sort and filter"
-                    testID="list-menu"
-                    onPress={() => listMenu.set(true)}
-                  >
-                    {platform.os === "android" ? (
-                      <RoundGlassButton
-                        name="more"
-                        label="View, sort and filter"
-                        onPress={() => listMenu.set(true)}
-                      />
-                    ) : null}
-                  </View>
-                }
-              >
-                <WebBar title={sourceTitle(route.source)} onBack={() => nav.pop()} />
-                <Library
-                  source={route.source}
-                  wide={false}
-                  initialQuery={route.query}
-                  menu={listMenu}
-                  onFiltered={(on) => listFiltered.set(on)}
-                  onOpen={(b) => openBookmark(b)}
-                  onAdd={() => nav.push({ name: "add", source: route.source })}
-                />
-              </NavPage>
-            );
-          }
-          case "reader": {
-            const b = () => current(route.bookmark.id) ?? route.bookmark;
-            /** Off the stack, once deleted; only if it's still on top (a menu can outlive it). */
-            const onTop = () => {
-              const top = nav.routes().at(-1);
-              return top?.name === "reader" && top.bookmark.id === route.bookmark.id;
-            };
-            const back = () => {
-              if (onTop()) nav.pop();
-            };
-            const site = route.bookmark.domain.replace(/^www\./, "");
-            return (
-              <NavPage
-                animation={pageAnimation}
-                title={site}
-                // iOS: the site in the reading serif.
-                headerTitle={platform.os === "ios" ? <HeaderTitle text={site} /> : undefined}
-                headerTransparent={platform.os === "ios"}
-                headerClass={headerClass}
-                class="bg-paper"
-                ios={{
-                  // Favorite, Edit and ••• on one capsule (the first item is the trailing one).
-                  headerRightItems: [
-                    {
-                      key: "reader-menu",
-                      symbol: "ellipsis",
-                      label: "More",
-                      onPress: () => void showBookmarkMenu(b(), { inReader: true, onGone: back }),
-                    },
-                    {
-                      key: "reader-edit",
-                      symbol: "pencil",
-                      label: "Edit title, tags and note",
-                      onPress: () => editBookmark(b()),
-                    },
-                    {
-                      key: "reader-favorite",
-                      symbol: b().favorite ? "star.fill" : "star",
-                      label: b().favorite ? "Remove from favorites" : "Add to favorites",
-                      onPress: () =>
-                        void updateBookmark(b().id, { favorite: !b().favorite }).catch(() => {}),
-                    },
-                  ],
-                }}
-                headerRight={
-                  <View
-                    role="button"
-                    accessibilityLabel="More"
-                    onPress={() => void showBookmarkMenu(b(), { inReader: true, onGone: back })}
-                  >
-                    {platform.os === "android" ? (
-                      <RoundGlassButton
-                        name="more"
-                        label="More"
-                        testID="reader-menu"
-                        onPress={() => void showBookmarkMenu(b(), { inReader: true, onGone: back })}
-                      />
-                    ) : null}
-                  </View>
-                }
-              >
-                <WebBar
-                  title={route.bookmark.domain.replace(/^www\./, "")}
-                  onBack={() => nav.pop()}
-                  onMore={(at) => void showBookmarkMenu(b(), { at, inReader: true, onGone: back })}
-                />
-                <Reader
-                  bookmark={route.bookmark}
-                  wide={false}
-                  onBack={() => nav.pop()}
-                  covered={() => !onTop()}
-                />
-              </NavPage>
-            );
-          }
-          case "browser": {
-            const b = () => current(route.bookmark.id) ?? route.bookmark;
-            /** Off the stack, once deleted; only if it's still on top (a menu can outlive it). */
-            const back = () => {
-              const top = nav.routes().at(-1);
-              if (top?.name === "browser" && top.bookmark.id === route.bookmark.id) nav.pop();
-            };
-            // The bookmark's menu, as the reader's: a site opened as a page (Settings)
-            // has no reader, so this is where its actions are. Already the original here.
-            const more = () => void showBookmarkMenu(b(), { omit: ["open-app"], onGone: back });
-            /** The page's own title once it says, in the bar (iOS, in the reading serif). */
-            const pageTitle = signal("");
-            const title = () => pageTitle() || route.domain.replace(/^www\./, "");
-            return (
-              <NavPage
-                animation={pageAnimation}
-                title={title()}
-                headerTitle={platform.os === "ios" ? <HeaderTitle text={title()} /> : undefined}
-                headerClass={solidHeaderClass}
-                class="bg-paper"
-                ios={{ headerRightSymbol: "ellipsis" }}
-                headerRight={
-                  <View
-                    role="button"
-                    accessibilityLabel="More"
-                    testID="browser-menu"
-                    onPress={more}
-                  >
-                    {platform.os === "android" ? (
-                      <RoundGlassButton name="more" label="More" onPress={more} />
-                    ) : null}
-                  </View>
-                }
-              >
-                <Browser
-                  url={route.url}
-                  wide={false}
-                  bookmark={route.bookmark}
-                  onClose={() => nav.pop()}
-                  onTitle={(t) => pageTitle.set(t)}
-                />
-              </NavPage>
-            );
-          }
-          case "add":
-            return (
-              <NavPage
-                animation={pageAnimation}
-                title="Add bookmark"
-                headerClass={solidHeaderClass}
-                class="bg-paper"
-              >
-                <WebBar title="Add bookmark" onBack={() => nav.pop()} />
-                <View class="flex-1 bg-paper p-5">
-                  <AddBookmark
+                  headerLeft={
+                    <View
+                      role="button"
+                      accessibilityLabel="Settings"
+                      testID="settings"
+                      onPress={() => settingsOpen.set(true)}
+                    />
+                  }
+                  headerRight={
+                    <View
+                      role="button"
+                      accessibilityLabel="More"
+                      testID="home-menu"
+                      onPress={() => homeMenu.set(true)}
+                    />
+                  }
+                  class="bg-paper"
+                >
+                  <Home
+                    menu={homeMenu}
+                    systemBar={platform.os === "ios"}
+                    onSelect={(s) => nav.push({ name: "library", source: s })}
+                    onSettings={() => settingsOpen.set(true)}
+                    onSearch={(query) =>
+                      nav.push({ name: "library", source: { kind: "all" }, query })
+                    }
+                    onAdd={() => add({ kind: "all" })}
+                    onSearching={(on) => homeSearching.set(on)}
+                  />
+                </NavPage>
+              );
+            case "library": {
+              /** The list's ••• menu: View, Sort by, Filter, Show in … (`components/ListControls.tsx`). */
+              const listMenu = signal(false);
+              /** A filter is on: the bar's button says so, filled, in place of •••. */
+              const listFiltered = signal(false);
+              return (
+                <NavPage
+                  animation={pageAnimation}
+                  title={sourceTitle(route.source)}
+                  headerLargeTitle={platform.os === "ios"}
+                  headerTransparent={platform.os === "ios"}
+                  headerClass={headerClass}
+                  class="bg-paper"
+                  ios={{
+                    headerRightSymbol: listFiltered()
+                      ? "line.3.horizontal.decrease.circle.fill"
+                      : "ellipsis",
+                  }}
+                  headerRight={
+                    <View
+                      role="button"
+                      accessibilityLabel="View, sort and filter"
+                      testID="list-menu"
+                      onPress={() => listMenu.set(true)}
+                    >
+                      {platform.os === "android" ? (
+                        <RoundGlassButton
+                          name="more"
+                          label="View, sort and filter"
+                          onPress={() => listMenu.set(true)}
+                        />
+                      ) : null}
+                    </View>
+                  }
+                >
+                  <WebBar title={sourceTitle(route.source)} onBack={() => nav.pop()} />
+                  <Library
                     source={route.source}
-                    onDone={() => nav.pop()}
-                    // The web draws no header, so no back button: offer Cancel.
-                    onCancel={platform.os === "web" ? () => nav.pop() : undefined}
+                    wide={false}
+                    initialQuery={route.query}
+                    menu={listMenu}
+                    onFiltered={(on) => listFiltered.set(on)}
+                    onOpen={(b) => openBookmark(b)}
+                    onAdd={() => add(route.source)}
                   />
-                </View>
-              </NavPage>
-            );
-          case "edit":
-            return (
-              <NavPage
-                animation={pageAnimation}
-                title="Edit bookmark"
-                headerClass={solidHeaderClass}
-                class="bg-paper"
-              >
-                <WebBar title="Edit bookmark" onBack={() => nav.pop()} />
-                <Scroll
-                  class="flex-1 bg-paper"
-                  keyboardDismissMode="on-drag"
-                  keyboardShouldPersistTaps="handled"
-                  contentStyle={{ padding: 20, paddingBottom: keyboardFrame().height + 20 }}
+                </NavPage>
+              );
+            }
+            case "reader": {
+              const b = () => current(route.bookmark.id) ?? route.bookmark;
+              /** Off the stack, once deleted; only if it's still on top (a menu can outlive it). */
+              const onTop = () => {
+                const top = nav.routes().at(-1);
+                return top?.name === "reader" && top.bookmark.id === route.bookmark.id;
+              };
+              const back = () => {
+                if (onTop()) nav.pop();
+              };
+              const site = route.bookmark.domain.replace(/^www\./, "");
+              return (
+                <NavPage
+                  animation={pageAnimation}
+                  title={site}
+                  // iOS: the site in the reading serif.
+                  headerTitle={platform.os === "ios" ? <HeaderTitle text={site} /> : undefined}
+                  headerTransparent={platform.os === "ios"}
+                  headerClass={headerClass}
+                  class="bg-paper"
+                  ios={{
+                    // Favorite, Edit and ••• on one capsule (the first item is the trailing one).
+                    headerRightItems: [
+                      {
+                        key: "reader-menu",
+                        symbol: "ellipsis",
+                        label: "More",
+                        onPress: () => void showBookmarkMenu(b(), { inReader: true, onGone: back }),
+                      },
+                      {
+                        key: "reader-edit",
+                        symbol: "pencil",
+                        label: "Edit title, tags and note",
+                        onPress: () => editBookmark(b()),
+                      },
+                      {
+                        key: "reader-favorite",
+                        symbol: b().favorite ? "star.fill" : "star",
+                        label: b().favorite ? "Remove from favorites" : "Add to favorites",
+                        onPress: () =>
+                          void updateBookmark(b().id, { favorite: !b().favorite }).catch(() => {}),
+                      },
+                    ],
+                  }}
+                  headerRight={
+                    <View
+                      role="button"
+                      accessibilityLabel="More"
+                      onPress={() => void showBookmarkMenu(b(), { inReader: true, onGone: back })}
+                    >
+                      {platform.os === "android" ? (
+                        <RoundGlassButton
+                          name="more"
+                          label="More"
+                          testID="reader-menu"
+                          onPress={() =>
+                            void showBookmarkMenu(b(), { inReader: true, onGone: back })
+                          }
+                        />
+                      ) : null}
+                    </View>
+                  }
                 >
-                  <EditBookmark
-                    b={route.bookmark}
-                    onDone={() => nav.pop()}
-                    onCancel={platform.os === "web" ? () => nav.pop() : undefined}
+                  <WebBar
+                    title={route.bookmark.domain.replace(/^www\./, "")}
+                    onBack={() => nav.pop()}
+                    onMore={(at) =>
+                      void showBookmarkMenu(b(), { at, inReader: true, onGone: back })
+                    }
                   />
-                </Scroll>
-              </NavPage>
-            );
-          case "settings":
-            return (
-              <NavPage
-                animation={pageAnimation}
-                title="Settings"
-                headerClass={solidHeaderClass}
-                class="bg-paper"
-              >
-                <WebBar title="Settings" onBack={() => nav.pop()} />
-                {/* Taller than a small phone: the server, opening, reading offline. */}
-                <Scroll
-                  class="flex-1 bg-paper"
-                  keyboardDismissMode="on-drag"
-                  keyboardShouldPersistTaps="handled"
-                  contentStyle={{ paddingBottom: keyboardFrame().height }}
+                  <Reader
+                    bookmark={route.bookmark}
+                    wide={false}
+                    onBack={() => nav.pop()}
+                    // Another page, or the Edit sheet, is over it: its overlays stand down.
+                    covered={() => !onTop() || !!editing()}
+                  />
+                </NavPage>
+              );
+            }
+            case "browser": {
+              const b = () => current(route.bookmark.id) ?? route.bookmark;
+              /** Off the stack, once deleted; only if it's still on top (a menu can outlive it). */
+              const back = () => {
+                const top = nav.routes().at(-1);
+                if (top?.name === "browser" && top.bookmark.id === route.bookmark.id) nav.pop();
+              };
+              // The bookmark's menu, as the reader's: a site opened as a page (Settings)
+              // has no reader, so this is where its actions are. Already the original here.
+              const more = () => void showBookmarkMenu(b(), { omit: ["open-app"], onGone: back });
+              /** The page's own title once it says, in the bar (iOS, in the reading serif). */
+              const pageTitle = signal("");
+              const title = () => pageTitle() || route.domain.replace(/^www\./, "");
+              return (
+                <NavPage
+                  animation={pageAnimation}
+                  title={title()}
+                  headerTitle={platform.os === "ios" ? <HeaderTitle text={title()} /> : undefined}
+                  headerClass={solidHeaderClass}
+                  class="bg-paper"
+                  ios={{ headerRightSymbol: "ellipsis" }}
+                  headerRight={
+                    <View
+                      role="button"
+                      accessibilityLabel="More"
+                      testID="browser-menu"
+                      onPress={more}
+                    >
+                      {platform.os === "android" ? (
+                        <RoundGlassButton name="more" label="More" onPress={more} />
+                      ) : null}
+                    </View>
+                  }
                 >
-                  <Settings
-                    onDone={() => {
-                      nav.pop();
-                      props.onReconnect();
-                    }}
+                  <Browser
+                    url={route.url}
+                    wide={false}
+                    bookmark={route.bookmark}
+                    onClose={() => nav.pop()}
+                    onTitle={(t) => pageTitle.set(t)}
                   />
-                </Scroll>
-              </NavPage>
-            );
-        }
-      }}
-    </NavStack>
+                </NavPage>
+              );
+            }
+          }
+        }}
+      </NavStack>
+      <PhoneSheet
+        open={settingsOpen()}
+        label="Settings"
+        testID="settings-sheet"
+        onClose={() => settingsOpen.set(false)}
+      >
+        <PhoneSettings onClose={() => settingsOpen.set(false)} onReconnect={props.onReconnect} />
+      </PhoneSheet>
+      <PhoneSheet
+        open={!!adding()}
+        label="Add Bookmark"
+        detents={["medium", "large"]}
+        onClose={() => adding.set(null)}
+        onGone={() => {
+          if (!untracked(adding)) addingShown.set(null);
+        }}
+      >
+        <If when={addingShown()}>
+          {(s) => (
+            <AddBookmark
+              sheet
+              source={s()}
+              onCancel={() => adding.set(null)}
+              onDone={() => adding.set(null)}
+            />
+          )}
+        </If>
+      </PhoneSheet>
+      <PhoneSheet
+        open={!!editing()}
+        label="Edit Bookmark"
+        onClose={() => editing.set(null)}
+        onGone={() => {
+          if (!untracked(editing)) editingShown.set(null);
+        }}
+      >
+        <If when={editingShown()}>
+          {(b) => (
+            <EditBookmark
+              sheet
+              b={b()}
+              onCancel={() => editing.set(null)}
+              onDone={() => editing.set(null)}
+            />
+          )}
+        </If>
+      </PhoneSheet>
+    </>
   );
 }
 

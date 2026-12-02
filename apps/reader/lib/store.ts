@@ -71,8 +71,6 @@ let generation: string | null = null;
 
 export const syncing = signal(false);
 export const syncError = signal("");
-/** When a sync last finished (ms since the epoch), while the app runs. */
-export const lastSynced = signal<number | null>(null);
 /** False until the first snapshot or sync has landed. */
 export const loaded = signal(false);
 
@@ -441,6 +439,8 @@ function persist() {
 
 /** Shows the last snapshot at once, then catches up with the server. */
 export async function start() {
+  const last = Number(await Storage.getItem(LAST_SYNC_KEY).catch(() => null));
+  if (last > 0) lastSynced.set(last);
   try {
     const ops = await Storage.getItem(OUTBOX_KEY);
     if (ops) outbox.set(JSON.parse(ops) as Op[]);
@@ -516,6 +516,7 @@ export function sync(): Promise<void> {
       await loadSites();
       syncError.set("");
       lastSynced.set(Date.now());
+      void Storage.setItem(LAST_SYNC_KEY, String(lastSynced())).catch(() => {});
       persist();
       // Newest first, as the library lists them.
       void prefetchArticles(bookmarks());
@@ -537,6 +538,10 @@ export function sync(): Promise<void> {
 /** The last sync couldn't reach the server. */
 export const offline = signal(false);
 
+const LAST_SYNC_KEY = "lastSync.v1";
+/** When the last sync finished (ms since the epoch), kept across launches; null before the first. */
+export const lastSynced = signal<number | null>(null);
+
 /** Empties the synced copy of the library (not the outbox, nor saved articles). */
 function clearMirror() {
   highlightOwner.clear();
@@ -555,8 +560,10 @@ export async function reset() {
   batch(() => {
     loaded.set(false);
     outbox.set([]);
+    lastSynced.set(null);
   });
   await Storage.removeItem(OUTBOX_KEY);
+  await Storage.removeItem(LAST_SYNC_KEY);
   await removeText(SNAPSHOT_KEY);
   await clearArticles();
   forgetSites();
