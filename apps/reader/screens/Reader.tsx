@@ -475,7 +475,7 @@ export function Reader(props: {
   /** Where the text shown ends (a document position); infinite once it all is. */
   let shownTo = Number.POSITIVE_INFINITY;
   /** The pages still to add, to which editor, and the position to add them up to whatever the view. */
-  let pending: { ed: RichEditorSession; pages: RichNodeJSON[][]; wanted: number } | null = null;
+  let pending: { ed: RichEditorSession; pages: RichNodeJSON[][] } | null = null;
   let pageTimer: ReturnType<typeof setTimeout> | null = null;
   let lastPage = 0;
   cleanup(() => {
@@ -517,8 +517,7 @@ export function Reader(props: {
     pageTimer = null;
     const p = pending;
     if (!p) return;
-    const want =
-      p.wanted > shownTo || ((await nearEnd(p.ed)) ?? Date.now() - lastPage > SLOW_PAGE_MS);
+    const want = (await nearEnd(p.ed)) ?? Date.now() - lastPage > SLOW_PAGE_MS;
     if (p !== pending) return;
     if (want) addPage();
     // Right after a page, look again once it's drawn.
@@ -542,7 +541,7 @@ export function Reader(props: {
     }
     ed.setContent({ ...doc, content: first }, "json");
     shownTo = sizeOf(first);
-    pending = { ed, pages: rest, wanted: 0 };
+    pending = { ed, pages: rest };
     lastPage = Date.now();
     pageTimer = setTimeout(() => void fill(), 200);
   };

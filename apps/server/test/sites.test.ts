@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { parseHTML } from "linkedom";
 import type { Fetcher, FetchResult, TextResponse } from "../src/extract/fetch.ts";
 import { github } from "../src/extract/sites/github.ts";
 import { siteFor } from "../src/extract/sites/index.ts";
 import { weibo, weiboPostId } from "../src/extract/sites/weibo.ts";
-import { youtubeVideoId } from "../src/extract/sites/youtube.ts";
+import { youtube, youtubeVideoId } from "../src/extract/sites/youtube.ts";
 import { ARTICLE_HTML } from "./fixtures.ts";
 import { setupServer } from "./harness.ts";
 
@@ -363,23 +364,28 @@ describe("youtube", () => {
     expect(id("https://www.youtube.com/watch?v=short")).toBeNull();
   });
 
-  const page = (ogImage: string) => `<html><head><title>Designing a composer - YouTube</title>
-<meta property="og:image" content="${ogImage}"></head><body><article>${filler("composers")}</article></body></html>`;
-
-  test("a capture with the home page's stale head gets the video's own thumbnail", async () => {
-    const b = await saveRendered(
-      "https://www.youtube.com/watch?v=8q0pwh98qmU",
-      page("https://www.youtube.com/img/desktop/yt_1200.png"),
+  // The adapter's transform, not a save: Defuddle's own YouTube extractor
+  // would fetch from YouTube in the extraction worker.
+  const cover = (url: string, ogImage: string) => {
+    const { document } = parseHTML(
+      `<html><head><meta property="og:image" content="${ogImage}"></head><body></body></html>`,
     );
-    expect(b.coverUrl).toBe("https://i.ytimg.com/vi/8q0pwh98qmU/hqdefault.jpg");
+    return youtube.transform?.(document, new URL(url));
+  };
+
+  test("a capture with the home page's stale head gets the video's own thumbnail", () => {
+    expect(
+      cover(
+        "https://www.youtube.com/watch?v=8q0pwh98qmU",
+        "https://www.youtube.com/img/desktop/yt_1200.png",
+      ),
+    ).toEqual({ meta: { coverUrl: "https://i.ytimg.com/vi/8q0pwh98qmU/hqdefault.jpg" } });
   });
 
-  test("the page's image is kept when it is this video's", async () => {
-    const b = await saveRendered(
-      "https://youtu.be/hORDMRY_bZ0",
-      page("https://i.ytimg.com/vi/hORDMRY_bZ0/maxresdefault.jpg"),
-    );
-    expect(b.coverUrl).toBe("https://i.ytimg.com/vi/hORDMRY_bZ0/maxresdefault.jpg");
+  test("the page's image is kept when it is this video's", () => {
+    expect(
+      cover("https://youtu.be/hORDMRY_bZ0", "https://i.ytimg.com/vi/hORDMRY_bZ0/maxresdefault.jpg"),
+    ).toEqual({});
   });
 });
 
