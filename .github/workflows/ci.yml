@@ -15,7 +15,7 @@ concurrency:
 
 env:
   BUN_VERSION: 1.4.4
-  NSH_VERSION: v0.7.1
+  NSH_VERSION: v0.8.0
 
 jobs:
   # Lint, typecheck and the Bun tests (server + shared), with Meilisearch,
@@ -111,26 +111,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-reader
         with:
+          nsh-version: ${{ env.NSH_VERSION }}
           bun-version: ${{ env.BUN_VERSION }}
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: apps/reader
-          cache-directories: apps/reader/.nsh
-      - name: Install nsh
-        run: |
-          asset=nsh-macos-arm64.tar.gz
-          base=https://github.com/longbridge/nsh/releases/download/$NSH_VERSION
-          cd "$RUNNER_TEMP"
-          curl -fsSLO "$base/$asset"
-          curl -fsSLO "$base/$asset.sha256"
-          shasum -a 256 -c "$asset.sha256"
-          tar -xzf "$asset"
-          echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"
-      - run: nsh --version
-      - run: bun install --frozen-lockfile
       - run: bun run reader:test
 
   # The server image production runs (docker/prod.sh deploy). Built on every

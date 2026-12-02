@@ -62,7 +62,7 @@ const library = {
  * (`Share.available()` resolves false), and the menus leave *Share…* out.
  */
 const shareable = {
-  nsh: {
+  "nsh-extra": {
     "Share.available": () => true,
     "Share.show": () => ({ action: "shared", target: null }),
   },

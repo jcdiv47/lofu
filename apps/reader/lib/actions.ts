@@ -1,7 +1,8 @@
 import { PopupMenu } from "lofu/native";
-import { Clipboard, openUrl, platform, Share, signal } from "nsh";
+import { Clipboard, openUrl, platform, signal } from "nsh";
 import { AlertDialog } from "nsh/base";
 import { isAvailable, Menu } from "nsh/desktop";
+import { Share } from "nsh-extra";
 import { promptText } from "../components/Prompt";
 import { api, type Bookmark } from "./api";
 import { glideNext } from "./motion";
