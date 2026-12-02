@@ -114,6 +114,8 @@ mod mac {
         tint: Option<[f64; 4]>,
         prominent: bool,
         disabled: bool,
+        /// `button`: it opens a menu, so a chevron follows its symbol.
+        menu: bool,
         placeholder: String,
         value: String,
         width: f64,
@@ -132,6 +134,7 @@ mod mac {
                 tint: crate::controls::parse_color(v.get("tint")),
                 prominent: v.get("prominent").and_then(Value::as_bool).unwrap_or(false),
                 disabled: v.get("disabled").and_then(Value::as_bool).unwrap_or(false),
+                menu: v.get("menu").and_then(Value::as_bool).unwrap_or(false),
                 placeholder: s("placeholder").unwrap_or_default(),
                 value: s("value").unwrap_or_default(),
                 width: v.get("width").and_then(Value::as_f64).unwrap_or(240.0),
@@ -648,6 +651,9 @@ mod mac {
                             ];
                             image = msg_send![&**i, imageWithSymbolConfiguration: &*palette];
                         }
+                        if item.menu {
+                            image = image.map(|i| with_chevron(&i));
+                        }
                         let _: () = msg_send![made, setImage: image.as_deref()];
                     }
                     let styled: bool = msg_send![made, respondsToSelector: sel!(setStyle:)];
@@ -662,6 +668,54 @@ mod mac {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// `symbol` with a small chevron after it, as AppKit draws a menu's
+    /// toolbar item (`NSMenuToolbarItem`), whose menu would have to be
+    /// built before the click: the app opens its own menus when it hears it.
+    /// A template, so the toolbar tints it as it tints the symbol.
+    unsafe fn with_chevron(symbol: &AnyObject) -> Retained<AnyObject> {
+        unsafe {
+            let chevron: Option<Retained<AnyObject>> = msg_send![
+                class!(NSImage),
+                imageWithSystemSymbolName: &*NSString::from_str("chevron.down"),
+                accessibilityDescription: Option::<&NSString>::None
+            ];
+            let Some(chevron) = chevron else {
+                return Retained::retain(symbol as *const AnyObject as *mut AnyObject)
+                    .expect("an image");
+            };
+            // NSFontWeightSemibold.
+            let config: Retained<AnyObject> = msg_send![
+                class!(NSImageSymbolConfiguration),
+                configurationWithPointSize: 8.0f64,
+                weight: 0.3f64
+            ];
+            let chevron: Retained<AnyObject> =
+                msg_send![&*chevron, imageWithSymbolConfiguration: &*config];
+            let size: NSSize = msg_send![symbol, size];
+            let small: NSSize = msg_send![&*chevron, size];
+            const GAP: f64 = 3.0;
+            let whole = NSSize::new(size.width + GAP + small.width, size.height.max(small.height));
+            let symbol = Retained::retain(symbol as *const AnyObject as *mut AnyObject)
+                .expect("an image");
+            let draw = block2::RcBlock::new(move |_rect: NSRect| -> Bool {
+                let at = |s: NSSize, x: f64| {
+                    NSRect::new(NSPoint::new(x, ((whole.height - s.height) / 2.0).round()), s)
+                };
+                let _: () = msg_send![&*symbol, drawInRect: at(size, 0.0)];
+                let _: () = msg_send![&*chevron, drawInRect: at(small, size.width + GAP)];
+                Bool::YES
+            });
+            let made: Retained<AnyObject> = msg_send![
+                class!(NSImage),
+                imageWithSize: whole,
+                flipped: false,
+                drawingHandler: &*draw
+            ];
+            let _: () = msg_send![&*made, setTemplate: true];
+            made
         }
     }
 

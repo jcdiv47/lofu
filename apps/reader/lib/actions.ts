@@ -179,6 +179,8 @@ export type MenuEntry =
       destructive?: boolean;
       /** Drawn with a checkmark. */
       checked?: boolean;
+      /** Shown dimmed: it can't be chosen now. */
+      disabled?: boolean;
     }
   | {
       title: string;
@@ -502,12 +504,13 @@ export async function showBookmarkMenu(b: Bookmark, o: BookmarkMenuOptions = {})
 
 /**
  * What can be done to a collection or a tag, from its row's menu: rename,
- * move up or down (collections, in their own order), delete. `onGone` runs
- * when it no longer exists (deleted, or renamed: a tag's name is its id).
+ * move up or down (collections, in their own order: dimmed at the ends and
+ * when they're sorted otherwise), delete. `onGone` runs when it no longer
+ * exists (deleted, or renamed: a tag's name is its id).
  */
 export async function showSourceMenu(s: Source, at?: At, onGone?: () => void) {
   if (s.kind !== "collection" && s.kind !== "tag") return;
-  const actions: (SheetAction & { run: () => void; symbol: string })[] = [];
+  const actions: (SheetAction & { run: () => void; symbol: string; disabled?: boolean })[] = [];
   if (s.kind === "collection") {
     const list = collections();
     const i = list.findIndex((c) => c.id === s.id);
@@ -518,23 +521,23 @@ export async function showSourceMenu(s: Source, at?: At, onGone?: () => void) {
       symbol: "pencil",
       run: () => void renameCollectionPrompt(s.id),
     });
-    if (manual && i > 0)
-      actions.push({
-        id: "up",
-        label: "Move up",
-        symbol: "arrow.up",
-        run: () => void moveCollection(s.id, -1),
-      });
-    if (manual && i >= 0 && i < list.length - 1)
-      actions.push({
-        id: "down",
-        label: "Move down",
-        symbol: "arrow.down",
-        run: () => void moveCollection(s.id, 1),
-      });
+    actions.push({
+      id: "up",
+      label: "Move Up",
+      symbol: "arrow.up",
+      disabled: !manual || i <= 0,
+      run: () => void moveCollection(s.id, -1),
+    });
+    actions.push({
+      id: "down",
+      label: "Move Down",
+      symbol: "arrow.down",
+      disabled: !manual || i < 0 || i >= list.length - 1,
+      run: () => void moveCollection(s.id, 1),
+    });
     actions.push({
       id: "delete",
-      label: "Delete collection…",
+      label: "Delete Collection…",
       role: "destructive",
       symbol: "trash",
       run: () => void confirmDeleteCollection(s.id, onGone),
@@ -542,13 +545,13 @@ export async function showSourceMenu(s: Source, at?: At, onGone?: () => void) {
   } else {
     actions.push({
       id: "rename",
-      label: "Rename or merge…",
+      label: "Rename or Merge…",
       symbol: "pencil",
       run: () => void renameTagPrompt(s.name, onGone),
     });
     actions.push({
       id: "delete",
-      label: "Delete tag…",
+      label: "Delete Tag…",
       role: "destructive",
       symbol: "trash",
       run: () => void confirmDeleteTag(s.name, onGone),
@@ -558,7 +561,7 @@ export async function showSourceMenu(s: Source, at?: At, onGone?: () => void) {
     await Menu.popup(
       actions.flatMap((a) => [
         ...(a.role === "destructive" ? [{ type: "separator" as const }] : []),
-        { label: a.label, onSelect: a.run },
+        { label: a.label, disabled: a.disabled, onSelect: a.run },
       ]),
       at,
     );
@@ -570,11 +573,20 @@ export async function showSourceMenu(s: Source, at?: At, onGone?: () => void) {
         title,
         actions.flatMap((a): MenuEntry[] => [
           ...(a.role === "destructive" ? [{ separator: true as const }] : []),
-          { id: a.id, title: a.label, symbol: a.symbol, destructive: a.role === "destructive" },
+          {
+            id: a.id,
+            title: a.label,
+            symbol: a.symbol,
+            destructive: a.role === "destructive",
+            disabled: a.disabled,
+          },
         ]),
         at,
       )
-    : await actionSheet(title, actions);
+    : await actionSheet(
+        title,
+        actions.filter((a) => !a.disabled),
+      );
   actions.find((a) => a.id === chosen)?.run();
 }
 
@@ -604,10 +616,7 @@ async function confirmDeleteCollection(id: string, onGone?: () => void) {
   const n = countFor({ kind: "collection", id });
   const { action } = await AlertDialog.show({
     title: `Delete “${collectionName(id)}”?`,
-    description:
-      n > 0
-        ? `Its ${n} bookmark${n === 1 ? "" : "s"} move to Unsorted; none are deleted.`
-        : "It's empty.",
+    description: n > 0 ? "Its bookmarks go to Unsorted." : "It's empty.",
     actions: [
       { id: "delete", label: "Delete", role: "destructive" },
       { id: "cancel", label: "Cancel", role: "cancel" },

@@ -42,6 +42,7 @@ export const symbols = {
   search: "magnifyingglass",
   settings: "gearshape",
   share: "square.and.arrow.up",
+  sidebar: "sidebar.left",
   star: "star",
   starFill: "star.fill",
   trash: "trash",

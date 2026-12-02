@@ -71,6 +71,8 @@ let generation: string | null = null;
 
 export const syncing = signal(false);
 export const syncError = signal("");
+/** When a sync last finished (ms since the epoch), while the app runs. */
+export const lastSynced = signal<number | null>(null);
 /** False until the first snapshot or sync has landed. */
 export const loaded = signal(false);
 
@@ -513,6 +515,7 @@ export function sync(): Promise<void> {
       // The sites opened as pages, which the articles kept ahead leave out.
       await loadSites();
       syncError.set("");
+      lastSynced.set(Date.now());
       persist();
       // Newest first, as the library lists them.
       void prefetchArticles(bookmarks());

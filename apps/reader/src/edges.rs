@@ -149,29 +149,39 @@ impl EdgeView {
                     // UIKit's automatic one only to those the page mounts with,
                     // and the bar's height to the content with it. It takes
                     // what the one it replaces had.
+                    //
+                    // The one it replaces is often gone by now (the list is
+                    // made again a frame before this component is), and the
+                    // controller's weak hold on it with it: the behavior the
+                    // page's first scroll view had is kept for that.
                     let previous: Option<Retained<AnyObject>> =
                         msg_send![&*controller, contentScrollViewForEdge: 1usize];
-                    if let Some(previous) = previous
-                        && Retained::as_ptr(&previous) != Retained::as_ptr(&scroll)
+                    let ours: isize = msg_send![&*scroll, contentInsetAdjustmentBehavior];
+                    let theirs = match previous {
+                        Some(p) if Retained::as_ptr(&p) != Retained::as_ptr(&scroll) => {
+                            let theirs: isize = msg_send![&*p, contentInsetAdjustmentBehavior];
+                            Some(theirs)
+                        }
+                        Some(_) => None,
+                        None => first_behavior(&controller, ours),
+                    };
+                    if let Some(theirs) = theirs
+                        && theirs != ours
                     {
-                        let theirs: isize = msg_send![&*previous, contentInsetAdjustmentBehavior];
-                        let ours: isize = msg_send![&*scroll, contentInsetAdjustmentBehavior];
-                        if theirs != ours {
-                            let _: () = msg_send![&*scroll, setContentInsetAdjustmentBehavior: theirs];
-                            // Its content starts at the top of the inset it now
-                            // has (under the large title), not under the bar.
-                            // With the large title shown, as a page opens, even
-                            // if the list it replaces had been scrolled under the
-                            // bar: UIKit opens the title out as it follows.
-                            let offset: NSPoint = msg_send![&*scroll, contentOffset];
-                            if offset.y == 0.0 {
-                                let inset: Insets = msg_send![&*scroll, contentInset];
-                                let top = NSPoint {
-                                    x: offset.x,
-                                    y: -(tallest_top(&controller, &root, &scroll) + inset.top),
-                                };
-                                let _: () = msg_send![&*scroll, setContentOffset: top];
-                            }
+                        let _: () = msg_send![&*scroll, setContentInsetAdjustmentBehavior: theirs];
+                        // Its content starts at the top of the inset it now
+                        // has (under the large title), not under the bar.
+                        // With the large title shown, as a page opens, even
+                        // if the list it replaces had been scrolled under the
+                        // bar: UIKit opens the title out as it follows.
+                        let offset: NSPoint = msg_send![&*scroll, contentOffset];
+                        if offset.y == 0.0 {
+                            let inset: Insets = msg_send![&*scroll, contentInset];
+                            let top = NSPoint {
+                                x: offset.x,
+                                y: -(tallest_top(&controller, &root, &scroll) + inset.top),
+                            };
+                            let _: () = msg_send![&*scroll, setContentOffset: top];
                         }
                     }
                     // NSDirectionalRectEdgeTop
@@ -226,10 +236,31 @@ impl EdgeView {
 }
 
 thread_local! {
+    /// The inset adjustment the first scroll view each page mounted with had
+    /// (nsh's automatic one), by controller.
+    static FIRST: RefCell<Vec<(Weak<AnyObject>, isize)>> = const { RefCell::new(Vec::new()) };
     /// The tallest top safe area each page's scroll view has had (its bar
     /// with the large title open), by controller and by the width of its
     /// view: turned on its side, a phone's bar has no large title.
     static TALLEST: RefCell<Vec<(Weak<AnyObject>, u32, f64)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The inset adjustment `controller`'s first scroll view had, once a later
+/// one is attached; `None` for the first (whose `behavior` it keeps).
+fn first_behavior(controller: &Retained<AnyObject>, behavior: isize) -> Option<isize> {
+    FIRST.with_borrow_mut(|seen| {
+        seen.retain(|(c, _)| c.load().is_some());
+        let at = seen.iter().position(|(c, _)| {
+            c.load().is_some_and(|c| Retained::as_ptr(&c) == Retained::as_ptr(controller))
+        });
+        match at {
+            Some(i) => Some(seen[i].1),
+            None => {
+                seen.push((Weak::from_retained(controller), behavior));
+                None
+            }
+        }
+    })
 }
 
 /// The top of `scroll`'s safe area with its page's large title open (at

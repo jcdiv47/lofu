@@ -181,11 +181,95 @@ const monthTitle = (key: string) => {
 const recentRows = (list: Recent[], now: Date): SuggestRow[] =>
   list.map((r) => ({
     key: `recent:${r.query}`,
-    icon: "search",
+    icon: "clock",
     label: r.query,
     detail: shortDate(new Date(r.at).toISOString(), now, timeFormat()),
     action: { kind: "query", query: r.query },
   }));
+
+/** The recent searches the empty box offers. */
+const RECENT_SHOWN = 3;
+/** The tags *Narrow by* offers, the most used first. */
+const TAGS_SHOWN = 5;
+
+/**
+ * The empty box's *Narrow by*: the conditions a library is most often
+ * narrowed by, each a click that applies it, then its most used tags. The
+ * conditions are words in the query too (`type:video`, `#homelab`), which
+ * the box suggests values for as they're typed.
+ */
+function narrowByRows(input: SuggestInput, now: Date): SuggestRow[] {
+  const { base } = input;
+  const types = new Map<BookmarkType, number>();
+  for (const b of base) types.set(b.type, (types.get(b.type) ?? 0) + 1);
+  const shownTypes = (["article", "video"] as BookmarkType[]).filter((t) => types.get(t));
+  const condition = (
+    key: string,
+    icon: IconName,
+    label: string,
+    text: string,
+    has: boolean,
+    tint?: string,
+  ): SuggestRow[] =>
+    has ? [{ key, icon, label, tint, action: { kind: "append", text, commit: true } }] : [];
+  const year = String(now.getFullYear());
+  return [
+    ...shownTypes.map(
+      (t): SuggestRow => ({
+        key: `type:${t}`,
+        icon: TYPE_ICONS[t],
+        label: typeTitles[t] ?? t,
+        action: { kind: "append", text: `type:${t}`, commit: true },
+      }),
+    ),
+    ...condition(
+      "favorite",
+      "star",
+      "Favorites",
+      "favorite:true",
+      base.some((b) => b.favorite),
+    ),
+    ...condition(
+      "highlights",
+      "highlighter",
+      "With highlights",
+      "highlights:true",
+      base.some((b) => highlightCount(b.id) > 0),
+    ),
+    ...condition(
+      "note",
+      "note",
+      "With a note",
+      "note:true",
+      base.some((b) => !!b.note?.trim()),
+    ),
+    ...condition(
+      "notag",
+      "hash",
+      "Without tags",
+      "notag:true",
+      base.some((b) => !b.tags.length),
+    ),
+    ...condition(
+      "created",
+      "calendar",
+      "Saved this year",
+      `created:${year}`,
+      base.some((b) => b.createdAt.startsWith(year)),
+    ),
+    ...[...tagCounts(base).entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, TAGS_SHOWN)
+      .map(
+        ([t]): SuggestRow => ({
+          key: `tag:${t}`,
+          icon: "hash",
+          label: `#${t}`,
+          action: { kind: "append", text: `#${quoted(t)}`, commit: true },
+        }),
+      ),
+  ];
+}
 
 /** Raindrop's *Suggested* (or, for the filter button, *Narrow your search*) rows. */
 function conditionRows(input: SuggestInput): SuggestRow[] {
@@ -283,14 +367,14 @@ function conditionRows(input: SuggestInput): SuggestRow[] {
 export function suggestions(input: SuggestInput): SuggestSection[] {
   const now = input.now ?? new Date();
   const tok = typing(input.query);
-  if (input.mode === "narrow" || !tok) {
-    const rows = conditionRows(input);
-    const sections: SuggestSection[] = [
-      { title: input.mode === "narrow" ? "Narrow your search" : "Suggested", rows },
-    ];
-    if (input.mode === "suggest" && !input.query.trim() && input.recent.length)
-      sections.push({ title: "Recent", rows: recentRows(input.recent, now) });
-    return sections;
+  if (input.mode === "narrow") return [{ title: "Narrow your search", rows: conditionRows(input) }];
+  if (!tok) {
+    // The empty box: recent searches, then what to narrow by.
+    const recent =
+      !input.query.trim() && input.recent.length
+        ? [{ title: "Recent", rows: recentRows(input.recent.slice(0, RECENT_SHOWN), now) }]
+        : [];
+    return [...recent, { title: "Narrow by", rows: narrowByRows(input, now) }];
   }
 
   const raw = tok.raw;

@@ -26,6 +26,8 @@ export type ToolbarItem =
       tint?: string;
       prominent?: boolean;
       disabled?: boolean;
+      /** It opens a menu: a chevron follows its symbol, as a menu's toolbar item. */
+      menu?: boolean;
       /** `at`: the pointer, from the window's top left; `search`: the search field's frame then, if there is one. */
       onPress: (at: { x: number; y: number }, search: Frame | null) => void;
     }

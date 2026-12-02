@@ -168,6 +168,8 @@ function Empty(props: {
   filtered?: boolean;
   /** A search on its way to the server. */
   pending?: boolean;
+  /** Wide windows: in the middle of the pane. */
+  wide?: boolean;
 }) {
   const text = () => {
     if (!loaded()) return { title: "Loading your library…", body: "" };
@@ -189,17 +191,36 @@ function Empty(props: {
         };
       default:
         return {
-          title: "Nothing here yet",
-          body: "Save a page with +, the browser extension or `lofu add`.",
+          title: "No Bookmarks",
+          body: "Save a page with + or from any app's share sheet.",
+          icon: true,
         };
     }
   };
   return (
-    <View class="items-center gap-1.5 px-8 pt-24">
-      <Text class="text-ink-soft" style={{ fontSize: 16, fontWeight: "600" }}>
+    <View
+      class={`items-center gap-1.5 px-8 ${props.wide ? "flex-1 justify-center" : "pt-16"}`}
+      style={props.wide ? { minHeight: 360 } : undefined}
+    >
+      <If when={"icon" in text() && !props.wide}>
+        <View style={{ marginBottom: 10 }}>
+          <Icon name="inbox" size={42} class="tint-ink-faint" />
+        </View>
+      </If>
+      <Text
+        class={props.wide ? "text-ink-soft" : "text-ink"}
+        style={{ fontSize: props.wide ? 15 : 17, fontWeight: "600" }}
+      >
         {text().title}
       </Text>
-      <Text class="text-center text-ink-faint" style={{ fontSize: 13.5, lineHeight: 19 }}>
+      <Text
+        class="text-center text-ink-faint"
+        style={{
+          fontSize: props.wide ? 13 : 15,
+          lineHeight: props.wide ? 17 : 20,
+          maxWidth: props.wide ? 380 : 300,
+        }}
+      >
         {text().body}
       </Text>
     </View>
@@ -228,6 +249,8 @@ export function Library(props: {
   toolbarInset?: number;
   /** Phones: the list's menu (View, Sort by, Filter), open or not; the system bar's ••• opens it on iOS. */
   menu?: Signal<boolean>;
+  /** Phones: whether a filter is on, for the bar's button. */
+  onFiltered?: (on: boolean) => void;
 }) {
   const hits = signal<SearchHit[] | null>(null);
   /** How many the server found (it counts them roughly). */
@@ -236,6 +259,10 @@ export function Library(props: {
   const filter = signal<ListFilter>(NO_FILTER);
   /** The query sent to the server: what's typed and the filter's conditions it knows. */
   const serverQuery = (q: string) => [q, searchTerms(filter())].filter(Boolean).join(" ");
+  effect(() => {
+    const on = isFiltered(filter());
+    untracked(() => props.onFiltered?.(on));
+  });
   cleanup(() => setSearchFocus(null));
   /** The Mac's window toolbar has the search, sync and + (`lib/toolbar.ts`). */
   const native = props.wide && nativeToolbar;
@@ -267,19 +294,20 @@ export function Library(props: {
       { kind: "space", id: "title", x: contentLeft() + PAD + TITLE_ROOM },
       { kind: "flex" },
       { kind: "mark", id: "items", onPlace: (right) => toolbarItems.set(right) },
-      // What shapes the list, in one capsule (AppKit groups the items side by
-      // side): view, sort and filter. They're set once per source, so the bar
-      // keeps them together and out of the way of *+* and search. Their
-      // symbols stay put, and the choice shows in its menu, checked (a sort's
-      // own symbol read as something else, By date's clock as history); the
+      // What shapes the list: view, sort and filter, each a capsule of its
+      // own with a chevron, as the system's menus in a toolbar. Their symbols
+      // stay put, and the choice shows in its menu, checked (a sort's own
+      // symbol read as something else, By date's clock as history); the
       // view's is the view's, as Finder's.
       {
         kind: "button",
         id: "view",
         symbol: currentView(props.source).symbol,
         label: `View: ${currentView(props.source).label}`,
+        menu: true,
         onPress: (at) => void Menu.popup(viewMenu(props.source), at.x >= 0 ? at : undefined),
       },
+      { kind: "gap" },
       // A search keeps the server's order, best match first: the item stays,
       // greyed out, since a toolbar whose items change is built again, and its
       // search field loses the keyboard.
@@ -289,8 +317,10 @@ export function Library(props: {
         symbol: "arrow.up.arrow.down",
         label: searching() ? "Sort by: By relevance" : `Sort by: ${sortLabel(props.source)}`,
         disabled: searching(),
+        menu: true,
         onPress: (at) => void Menu.popup(sortMenu(props.source), at.x >= 0 ? at : undefined),
       },
+      { kind: "gap" },
       // Filled while a filter is on, as Mail's; the title says how many it leaves.
       {
         kind: "button",
@@ -299,6 +329,7 @@ export function Library(props: {
           ? "line.3.horizontal.decrease.circle.fill"
           : "line.3.horizontal.decrease.circle",
         label: `Filter: ${filterSummary(filter())}`,
+        menu: true,
         onPress: (at) => void Menu.popup(filterMenu(menuOptions()), at.x >= 0 ? at : undefined),
       },
       { kind: "gap" },
@@ -515,6 +546,74 @@ export function Library(props: {
     container: () => content,
   });
 
+  const bookmarks = (n: number) => `${n.toLocaleString()} ${n === 1 ? "bookmark" : "bookmarks"}`;
+  /**
+   * Under the title: how many bookmarks there are, how many the filter
+   * leaves, or how many a search found ("on this Mac" when the server
+   * couldn't be asked).
+   */
+  const wideCount = () => {
+    if (searching()) {
+      if (!hits()) return "Searching…";
+      return onDevice()
+        ? `${total().toLocaleString()} on this ${platform.os === "macos" ? "Mac" : "device"}`
+        : `${total().toLocaleString()} found`;
+    }
+    return bookmarks(isFiltered(filter()) ? items().length : countFor(props.source));
+  };
+  /** The filter's chips under a wide window's toolbar: each one's × drops it, Clear drops them all. */
+  const CHIPS = 40;
+  const wideChips = () => (
+    <If when={isFiltered(filter())}>
+      <View
+        testID="filter-bar"
+        class="absolute right-0 left-0 flex-row items-center gap-1.5"
+        style={{
+          top: TOOLBAR,
+          height: CHIPS,
+          paddingLeft: (props.toolbarInset ?? 0) + PAD - 4,
+          paddingRight: PAD - 4,
+        }}
+      >
+        <Each of={filterParts(filter())} key={(p) => p.key}>
+          {(p) => (
+            <View
+              role="button"
+              accessibilityLabel={`Remove filter ${p().label}`}
+              testID={`filter-chip-${p().key}`}
+              onPress={() => filter.set(without(filter(), p().key))}
+              class={`h-6 flex-row items-center gap-1 rounded-full bg-stamp-soft px-2.5 active:opacity-60 ${focusRing}`}
+            >
+              <Text class="text-stamp" style={{ fontSize: 13, lineHeight: 16 }}>
+                {p().label}
+              </Text>
+              <Icon name="close" size={9} class="tint-stamp" />
+            </View>
+          )}
+        </Each>
+        <Text
+          class="text-ink-faint"
+          testID="filter-count"
+          style={{ fontSize: 13, paddingLeft: 4, fontVariant: ["tabular-nums"] }}
+        >
+          {searching() ? "" : `${items().length.toLocaleString()} shown`}
+        </Text>
+        <View class="flex-1" />
+        <View
+          role="button"
+          accessibilityLabel="Clear filter"
+          testID="filter-clear"
+          onPress={() => filter.set(NO_FILTER)}
+          class={`rounded-md px-1 active:opacity-60 ${focusRing}`}
+        >
+          <Text class="text-action-info" style={{ fontSize: 13, lineHeight: 16 }}>
+            Clear
+          </Text>
+        </View>
+      </View>
+    </If>
+  );
+
   // The toolbar floats over the grid: the cards scroll under its glass, and
   // the page fades out beneath it (the scroll edge) so the title stays legible.
   const toolbar = () => (
@@ -536,38 +635,22 @@ export function Library(props: {
         }}
       >
         <View
-          class="flex-row items-baseline gap-2"
-          // Its own width at most, sharing what's short with the search field
-          // (an iPad in portrait has no room for both at full width).
-          style={{ flexGrow: 1, flexShrink: 1, minWidth: 60 }}
+          // The source over its count, as a window's title over its subtitle.
+          style={{ flexGrow: 1, flexShrink: 1, minWidth: 60, gap: 1 }}
         >
           <Text
             testID="library-title"
             class="truncate text-ink"
-            style={{ fontSize: 20, fontWeight: "700", flexShrink: 1 }}
+            style={{ fontSize: 13, lineHeight: 16, fontWeight: "600" }}
           >
-            {searching()
-              ? hits()
-                ? `${total()} ${total() === 1 ? "bookmark" : "bookmarks"} found`
-                : "Searching…"
-              : sourceTitle(props.source)}
+            {sourceTitle(props.source)}
           </Text>
           <Text
+            testID="library-count"
             class="truncate text-ink-faint"
-            // Gives way first, then the title: the row ends before the toolbar.
-            style={{
-              fontSize: 13,
-              fontVariant: ["tabular-nums"],
-              flexShrink: 100,
-            }}
+            style={{ fontSize: 11, lineHeight: 13, fontVariant: ["tabular-nums"] }}
           >
-            {searching()
-              ? props.source.kind === "all"
-                ? ""
-                : `in ${sourceTitle(props.source)}`
-              : isFiltered(filter())
-                ? `${items().length.toLocaleString()} of ${countFor(props.source).toLocaleString()}`
-                : countFor(props.source) || ""}
+            {wideCount()}
           </Text>
         </View>
         <If when={!native}>
@@ -653,11 +736,12 @@ export function Library(props: {
         <SearchField
           value={query}
           onChange={(v) => box.onChange(v)}
-          placeholder="Search"
+          placeholder={props.source.kind === "trash" ? "Search the Trash" : "Search"}
           height={SEARCH_H}
         />
       </View>
-      <If when={props.onAdd}>
+      {/* Nothing is added to the Trash: its bar is the search alone. */}
+      <If when={props.onAdd && props.source.kind !== "trash"}>
         <RoundGlassButton
           name="plus"
           label="Add bookmark"
@@ -665,7 +749,6 @@ export function Library(props: {
           diameter={SEARCH_H}
           size={24}
           color={look().stamp}
-          prominent
           onPress={() => props.onAdd?.()}
         />
       </If>
@@ -771,7 +854,7 @@ export function Library(props: {
             ? "Searching…"
             : onDevice()
               ? "Can't reach your server: matching titles, notes and tags on this device."
-              : `${total().toLocaleString()} ${total() === 1 ? "bookmark" : "bookmarks"} found`}
+              : `${total().toLocaleString()} found`}
         </Text>
       </View>
     </If>
@@ -1063,13 +1146,15 @@ export function Library(props: {
             sourceKey();
             const empty = (
               <Empty
+                wide
                 searching={searching()}
                 pending={pending()}
                 source={props.source}
                 filtered={isFiltered(filter())}
               />
             );
-            const top = TOOLBAR + 18;
+            // The filter's chips push the list down.
+            const top = TOOLBAR + 18 + (isFiltered(filter()) ? CHIPS - 8 : 0);
             switch (view()) {
               case "list":
               case "headlines": {
@@ -1215,6 +1300,7 @@ export function Library(props: {
           }}
           {manual.overlay()}
           {toolbar()}
+          {wideChips()}
           {box.panel()}
         </View>
       </If>

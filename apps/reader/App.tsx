@@ -58,7 +58,7 @@ import { Home } from "./screens/Home";
 import { Library } from "./screens/Library";
 import { Reader } from "./screens/Reader";
 import { Settings } from "./screens/Settings";
-import { Sources, Wordmark } from "./screens/Sidebar";
+import { Sources } from "./screens/Sidebar";
 
 type Route =
   | { name: "sources" }
@@ -305,19 +305,26 @@ function Desktop(props: { onReconnect: () => void }) {
           {nativeSidebar ? null : <GlassTint radius={18} />}
           <View
             desktop={{ windowDrag: true }}
-            class="flex-row items-center justify-end px-4"
+            class="flex-row items-center justify-end"
             style={{
+              paddingRight: 10,
               height: nativeSidebar ? TOOLBAR : TOOLBAR - INSET,
               paddingLeft: Math.max(0, titleBar().left - INSET),
             }}
           >
-            <Wordmark size={21} />
+            {/* The sidebar's toggle, where the design has it: at the sidebar's
+                top right, past the traffic lights (⌘B too). */}
+            <RoundGlassButton
+              name="sidebar"
+              label="Hide Sidebar"
+              testID="sidebar-toggle"
+              diameter={32}
+              size={16}
+              color={look().inkSoft}
+              onPress={() => setPrefs({ sidebarHidden: true })}
+            />
           </View>
-          <Sources
-            selected={() => source()}
-            onSelect={select}
-            onSettings={() => settingsOpen.set(true)}
-          />
+          <Sources selected={() => source()} onSelect={select} />
         </View>
       </If>
       <View class="flex-1 bg-paper">
@@ -617,6 +624,8 @@ function Phone(props: { onReconnect: () => void }) {
   const nav = createNavStack<Route | { name: "settings" }>([{ name: "sources" }]);
   /** The Library page's "…" menu: the system bar's button opens it on iOS. */
   const homeMenu = signal(false);
+  /** The Library page's search has text: its bar's buttons give way. */
+  const homeSearching = signal(false);
   useOpeners((r) => nav.push(r));
   setEditor((b) => nav.push({ name: "edit", bookmark: b }));
   cleanup(() => setEditor(null));
@@ -633,7 +642,8 @@ function Phone(props: { onReconnect: () => void }) {
             return (
               <NavPage
                 animation={pageAnimation}
-                title="Library"
+                // iOS: no title in the bar; the page draws its own, large, in serif.
+                title={platform.os === "ios" ? "" : "Library"}
                 // iOS keeps its bar, transparent and untitled (the page draws
                 // its large title): Settings and the menu are the system's
                 // own glass buttons. Leaving a page whose bar is hidden would
@@ -643,7 +653,11 @@ function Phone(props: { onReconnect: () => void }) {
                 headerTitle={<View />}
                 headerBackTitle="Library"
                 headerClass={headerClass}
-                ios={{ headerLeftSymbol: "gearshape", headerRightSymbol: "ellipsis" }}
+                ios={
+                  homeSearching()
+                    ? {}
+                    : { headerLeftSymbol: "gearshape", headerRightSymbol: "ellipsis" }
+                }
                 headerLeft={
                   <View
                     role="button"
@@ -671,12 +685,15 @@ function Phone(props: { onReconnect: () => void }) {
                     nav.push({ name: "library", source: { kind: "all" }, query })
                   }
                   onAdd={() => nav.push({ name: "add", source: { kind: "all" } })}
+                  onSearching={(on) => homeSearching.set(on)}
                 />
               </NavPage>
             );
           case "library": {
             /** The list's ••• menu: View, Sort by, Filter, Show in … (`components/ListControls.tsx`). */
             const listMenu = signal(false);
+            /** A filter is on: the bar's button says so, filled, in place of •••. */
+            const listFiltered = signal(false);
             return (
               <NavPage
                 animation={pageAnimation}
@@ -685,7 +702,11 @@ function Phone(props: { onReconnect: () => void }) {
                 headerTransparent={platform.os === "ios"}
                 headerClass={headerClass}
                 class="bg-paper"
-                ios={{ headerRightSymbol: "ellipsis" }}
+                ios={{
+                  headerRightSymbol: listFiltered()
+                    ? "line.3.horizontal.decrease.circle.fill"
+                    : "ellipsis",
+                }}
                 headerRight={
                   <View
                     role="button"
@@ -709,6 +730,7 @@ function Phone(props: { onReconnect: () => void }) {
                   wide={false}
                   initialQuery={route.query}
                   menu={listMenu}
+                  onFiltered={(on) => listFiltered.set(on)}
                   onOpen={(b) => openBookmark(b)}
                   onAdd={() => nav.push({ name: "add", source: route.source })}
                 />
