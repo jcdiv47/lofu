@@ -474,7 +474,7 @@ export function Reader(props: {
 
   /** Where the text shown ends (a document position); infinite once it all is. */
   let shownTo = Number.POSITIVE_INFINITY;
-  /** The pages still to add, to which editor, and the position to add them up to whatever the view. */
+  /** The pages still to add, and the editor they go into. */
   let pending: { ed: RichEditorSession; pages: RichNodeJSON[][] } | null = null;
   let pageTimer: ReturnType<typeof setTimeout> | null = null;
   let lastPage = 0;
