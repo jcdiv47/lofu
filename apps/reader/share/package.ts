@@ -12,7 +12,9 @@
  * For TestFlight, sign with Apple Distribution and App Store profiles for
  * both: `--sign "Apple Distribution: …" --profile <app's> --share-profile
  * <extension's>`. `--id` packages it under another bundle id (the
- * extension's is `<id>.share`), for a team that doesn't own `nsh.json`'s.
+ * extension's is `<id>.share`), for a team that doesn't own `nsh.json`'s, and
+ * `--build` numbers it in place of `nsh.json`'s `build` (CI does both:
+ * `.github/workflows/testflight.yml`).
  *
  * The app and the extension share a Keychain group (`<team>.app.lofu.shared`),
  * which the app's Info.plist names (`LofuKeychainGroup`): the app puts the
@@ -35,6 +37,7 @@ const { values: opts, positionals } = parseArgs({
     device: { type: "string" },
     id: { type: "string" },
     "share-profile": { type: "string" },
+    build: { type: "string" },
   },
 });
 
@@ -60,6 +63,7 @@ const nsh = JSON.parse(readFileSync(join(app, "nsh.json"), "utf8")) as {
 };
 
 const id = opts.id ?? nsh.id;
+const build = opts.build ?? String(nsh.build);
 
 /** What a provisioning profile (a signed plist) says about the team and entitlements. */
 async function readProfile(path: string) {
@@ -114,6 +118,8 @@ console.log(`▸ nsh package --target ${target}`);
 const packageArgs = [
   "--id",
   id,
+  "--build",
+  build,
   ...(device ? ["--sign", opts.sign!, "--profile", resolve(opts.profile!)] : []),
 ];
 const env: Record<string, string | undefined> = {
@@ -145,7 +151,7 @@ const settings = [
   `SYMROOT=${join(work, "build")}`,
   `OBJROOT=${join(work, "obj")}`,
   `MARKETING_VERSION=${nsh.version}`,
-  `CURRENT_PROJECT_VERSION=${nsh.build}`,
+  `CURRENT_PROJECT_VERSION=${build}`,
   `LOFU_KEYCHAIN_GROUP=${group}`,
   ...(team ? [`DEVELOPMENT_TEAM=${team}`] : []),
   `PRODUCT_BUNDLE_IDENTIFIER=${id}.share`,

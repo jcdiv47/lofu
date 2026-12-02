@@ -1,0 +1,48 @@
+name: Set up the reader
+description: >-
+  Bun, Rust (with the given extra targets), the nsh CLI and the workspace's
+  packages, for building and testing apps/reader on a macOS runner.
+
+inputs:
+  nsh-version:
+    description: The nsh release to install, e.g. v0.8.0
+    required: true
+  bun-version:
+    description: The Bun version
+    required: true
+  rust-targets:
+    description: Extra Rust targets, comma-separated (e.g. aarch64-apple-ios)
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: ${{ inputs.bun-version }}
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: ${{ inputs.rust-targets }}
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: apps/reader
+        cache-directories: apps/reader/.nsh
+        key: ${{ inputs.rust-targets }}
+    - name: Install nsh
+      shell: bash
+      env:
+        NSH_VERSION: ${{ inputs.nsh-version }}
+      run: |
+        asset=nsh-macos-arm64.tar.gz
+        base=https://github.com/longbridge/nsh/releases/download/$NSH_VERSION
+        cd "$RUNNER_TEMP"
+        curl -fsSLO "$base/$asset"
+        curl -fsSLO "$base/$asset.sha256"
+        shasum -a 256 -c "$asset.sha256"
+        tar -xzf "$asset"
+        echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"
+        "$RUNNER_TEMP/nsh/bin/nsh" --version
+    - name: Install packages
+      shell: bash
+      run: bun install --frozen-lockfile

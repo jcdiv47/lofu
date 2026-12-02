@@ -1,7 +1,7 @@
 {
   "name": "lofu",
   "id": "app.lofu.reader",
-  "version": "1.0.0",
+  "version": "1.3.0",
   "build": 5,
   "rust": ".",
   "icon": "../../design/logo/logo.png",
@@ -33,8 +33,21 @@
       "MinimumOSVersion": "17.0"
     }
   },
+  "macos": {
+    "entitlements": {
+      "com.apple.security.app-sandbox": true,
+      "com.apple.security.network.client": true
+    },
+    "infoPlist": {
+      "LSApplicationCategoryType": "public.app-category.productivity"
+    }
+  },
   "store": {
     "ios": {
+      "appId": "6840040415",
+      "usesNonExemptEncryption": false
+    },
+    "macos": {
       "appId": "6840040415",
       "usesNonExemptEncryption": false
     }
@@ -116,5 +129,8 @@
         "action-neutral": "#636366"
       }
     }
+  },
+  "dependencies": {
+    "nsh-extra": { "version": "^0.8.0", "features": ["share"] }
   }
 }
