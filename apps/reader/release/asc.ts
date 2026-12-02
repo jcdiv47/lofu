@@ -175,15 +175,28 @@ async function profile() {
   const cert = certs.data.find((c) => bare(String(c.attributes.serialNumber)) === bare(serial));
   if (!cert) throw new Error(`no certificate with serial ${serial} in App Store Connect`);
 
+  // The bundle id's own profiles list takes no `include`, which the
+  // certificates need, so this lists the type's profiles and picks by bundle id.
   const { data } = await all(
-    `/v1/bundleIds/${bundle.id}/profiles?${q({ include: "certificates", "fields[profiles]": "name,profileType,profileState,profileContent,certificates", limit: "200" })}`,
+    `/v1/profiles?${q({
+      "filter[profileType]": profileType,
+      include: "bundleId,certificates",
+      "fields[profiles]": "name,profileType,profileState,profileContent,bundleId,certificates",
+      "limit[certificates]": "50",
+      limit: "200",
+    })}`,
   );
   const holds = (p: Resource) => {
     const rel = p.relationships?.certificates?.data;
     return Array.isArray(rel) && rel.some((c) => c.id === cert.id);
   };
+  const forBundle = (p: Resource) => {
+    const rel = p.relationships?.bundleId?.data;
+    return !Array.isArray(rel) && rel?.id === bundle.id;
+  };
   let chosen = data.find(
     (p) =>
+      forBundle(p) &&
       p.attributes.profileType === profileType &&
       p.attributes.profileState === "ACTIVE" &&
       holds(p),
