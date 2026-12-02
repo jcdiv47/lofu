@@ -1,6 +1,6 @@
 /**
- * A formula's TeX drawn as SVG with MathJax, for readers that can't typeset
- * it (apps/reader's editor has no math node). Pure CPU: runs in the
+ * A formula's TeX drawn as SVG with MathJax, so readers needn't typeset it
+ * themselves (the apps show these, and keep them for offline reading). Pure CPU: runs in the
  * extraction worker (worker.ts), MathJax loaded there on the first formula.
  */
 import { liteAdaptor } from "mathjax-full/js/adaptors/liteAdaptor.js";

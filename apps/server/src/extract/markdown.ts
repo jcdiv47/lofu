@@ -4,7 +4,7 @@
  * Defuddle's converter keeps what Markdown can't express as raw HTML: inline
  * `<svg>` (diagrams, MathJax formulas), `<sup>`/`<sub>`, `<iframe>`,
  * `<video>`, `<audio>` and tables with merged cells. Readers that don't render
- * HTML (the app's RichEditor) show those as literal tags, so they are
+ * HTML (the apps' Markdown renderers) show those as literal tags, so they are
  * rewritten into plain HTML first and then converted with Defuddle's own
  * converter, which leaves everything else exactly as Defuddle would.
  *

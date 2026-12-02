@@ -1,9 +1,8 @@
 /**
  * Formulas in Markdown, as the server's Markdown keeps KaTeX and MathML:
- * `$…$` in text, `$$…$$` on lines of their own. The reader sets them
- * (apps/reader/lib/math.ts); the server draws those on lines of their own
- * as pictures (apps/server/src/extract/mathPictures.ts). Both find them
- * here, so they agree on which formulas there are.
+ * `$…$` in text, `$$…$$` on lines of their own. The server draws them as
+ * pictures (apps/server/src/extract/mathPictures.ts), finding them here;
+ * the apps' Markdown renderers (Markdown.swift) find them the same way.
  */
 
 const INLINE = "\ue002";

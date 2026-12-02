@@ -3,6 +3,7 @@ import type { SiteAdapter } from "./types.ts";
 import { v2ex } from "./v2ex.ts";
 import { wechat } from "./wechat.ts";
 import { weibo } from "./weibo.ts";
+import { x } from "./x.ts";
 import { xiaohongshu } from "./xiaohongshu.ts";
 import { zhihu } from "./zhihu.ts";
 
@@ -15,7 +16,7 @@ export type {
   SiteTransform,
 } from "./types.ts";
 
-export const SITES: readonly SiteAdapter[] = [github, wechat, weibo, xiaohongshu, zhihu, v2ex];
+export const SITES: readonly SiteAdapter[] = [github, wechat, weibo, x, xiaohongshu, zhihu, v2ex];
 
 const byHost = new Map(SITES.flatMap((s) => s.hosts.map((h) => [h, s] as const)));
 

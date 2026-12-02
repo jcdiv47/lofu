@@ -4,8 +4,8 @@ import type { ExtractPool } from "./pool.ts";
 import type { MathOutput } from "./protocol.ts";
 
 /**
- * Formulas on lines of their own drawn as SVG pictures, for readers that
- * can't typeset TeX (the app's editor). Drawn by MathJax in the extraction
+ * Formulas on lines of their own drawn as SVG pictures, so readers needn't
+ * typeset TeX themselves. Drawn by MathJax in the extraction
  * workers (extract/mathSvg.ts), kept in memory (least recently used out),
  * and served from `/math/<signature>?t=<tex>&c=<rrggbb>`: a reader's
  * `<img>` can't send a token, so the path is signed with the image proxy's

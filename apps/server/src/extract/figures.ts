@@ -1,6 +1,6 @@
 /**
  * Inline SVG figures (charts, diagrams drawn into the page) kept as pictures
- * of their own. Markdown has no inline SVG and the app's editor shows raw
+ * of their own. Markdown has no inline SVG and the apps' renderers show raw
  * HTML as text, so a figure was reduced to its accessible name. Now the
  * conversion (extract/markdown.ts, in the extraction worker) takes each
  * figure out of the page, cleaned of anything that could run or fetch, and

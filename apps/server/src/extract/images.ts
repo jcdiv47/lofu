@@ -10,9 +10,9 @@ import { publicFetch } from "./netguard.ts";
  * Images in saved articles stay at their original URLs. Two things are kept
  * on the side, because readers can't show those URLs as they are:
  *
- * - **Sizes.** nsh's `RichEditor` lays an image out only at an explicit
- *   width and height (it draws a Markdown image, which has neither, at 0×0).
- *   A job reads the first bytes of each image after extraction.
+ * - **Sizes.** A Markdown image has no width or height, so a reader can't
+ *   lay it out before it loads. A job reads the first bytes of each image
+ *   after extraction.
  * - **A proxy.** Hotlink protection answers a request from another site's
  *   page with a placeholder (WeChat: "未经允许不可引用") or a 403 (CSDN). The
  *   server fetches images without a Referer, which those hosts allow (or,
@@ -169,9 +169,9 @@ interface Served {
 
 /**
  * Decoded frames an animated GIF may take, at the width it's shown, and
- * still play. Apps decode every frame of an animation before showing it
- * (nsh: all frames, in an image budget of 128 MiB on phones and 256 MiB on
- * desktops), so an animated diagram of 342 frames (1 GB decoded) never shows.
+ * still play. Apps decode every frame of an animation before showing it, so
+ * an animated diagram of 342 frames (1 GB decoded) wouldn't show, or would
+ * take a phone's memory with it.
  * Past this, the reader gets its first frame as a still.
  */
 const ANIMATION_MAX_BYTES = 32 * 1024 * 1024;

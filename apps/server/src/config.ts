@@ -63,7 +63,7 @@ export const config = {
   meiliEmbedder: process.env.MEILI_EMBEDDER ?? "",
   /**
    * Extra origins allowed to call the API from a browser (comma-separated),
-   * e.g. the nsh web app's dev server. Extension origins are always allowed.
+   * e.g. a web client's dev server. Extension origins are always allowed.
    */
   corsOrigins: (process.env.LOFU_CORS_ORIGINS ?? "")
     .split(",")

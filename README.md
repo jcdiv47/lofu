@@ -21,13 +21,13 @@
   </p>
 </div>
 
-**lofu** is a self-hosted bookmark manager and read-later server in the spirit of Raindrop.io and Pocket. It runs on your home server and is reached privately over your LAN or Tailscale, with native apps for macOS, iOS, Android, and the web, a browser extension for Chromium and Firefox, and a fast Rust CLI designed for both humans and AI agents.
+**lofu** is a self-hosted bookmark manager and read-later server in the spirit of Raindrop.io and Pocket. It runs on your home server and is reached privately over your LAN or Tailscale, with native Swift apps for macOS and iOS, a browser extension for Chromium and Firefox, and a fast Rust CLI designed for both humans and AI agents.
 
 ## Features
 
-- **Clean content extraction**: Extracts readable Markdown, HTML, and plain text on a worker-thread pool with site-specific adapters (GitHub, WeChat, V2EX, Xiaohongshu, Zhihu, arXiv), PDF full-text extraction via Poppler, headless Chromium fallback for JS-only and bot-walled pages, inline SVG figure & MathJax rendering, and zstd storage compression.
+- **Clean content extraction**: Extracts readable Markdown, HTML, and plain text on a worker-thread pool with site-specific adapters (GitHub, WeChat, V2EX, X, Xiaohongshu, Zhihu, arXiv), PDF full-text extraction via Poppler, headless Chromium fallback for JS-only and bot-walled pages, inline SVG figure & MathJax rendering, and zstd storage compression.
 - **Fast full-text search**: Meilisearch-backed indexing (including CJK) hydrated from SQLite with local snippet highlighting.
-- **Native offline-first clients**: Cross-platform [Native Shell](https://nsh.dev) reader for macOS, iOS, Android, and web with delta sync (`/v1/sync`), offline article caching, W3C text-quote highlights, collections, tags, and reading progress.
+- **Native offline-first clients**: SwiftUI apps for macOS and iOS (with a share extension) with delta sync (`/v1/sync`), offline article caching, W3C text-quote highlights, collections, and tags.
 - **Browser extension**: Saves pages directly from your logged-in browser session (handling login walls and bot checks), shows a saved-page badge on the toolbar, and offers opt-in auto-repair for failed extractions.
 - **Rust CLI & AI agent skill**: A 2.6 MB static `lofu` binary with sub-millisecond startup, compact JSON output when piped, and a ready-to-use [`SKILL.md`](skills/lofu/SKILL.md) for coding agents.
 - **Zero-trust home-server deployment**: Tailscale sidecar for automatic HTTPS without exposing ports to the public internet, immutable CI-built GHCR images with rollback, automated SQLite snapshots, and SSRF/container isolation.
@@ -38,7 +38,8 @@
 | Path | Description |
 | --- | --- |
 | [`apps/server`](apps/server) | Bun + Hono API, SQLite storage, durable job queue, extraction workers, search indexer |
-| [`apps/reader`](apps/reader/README.md) | Cross-platform [Native Shell](https://nsh.dev) app (macOS, iOS, Android, web) for library, search, reading, and highlights |
+| [`apps/macos`](apps/macos/README.md) | Native macOS app (SwiftUI + AppKit) for library, search, reading, and highlights |
+| [`apps/ios`](apps/ios/README.md) | Native iPhone and iPad app (SwiftUI + UIKit) and its share extension |
 | [`apps/extension`](apps/extension) | WXT browser extension for Chrome, Edge, Brave, and Firefox |
 | [`crates/lofu-cli`](crates/lofu-cli) | Static Rust CLI (`lofu`) for humans and AI agents |
 | [`packages/shared`](packages/shared) | Zod schemas (API contract &rarr; OpenAPI 3.1), URL normalization, and highlight anchoring |
@@ -142,17 +143,16 @@ Saving a web page means fetching untrusted URLs and, for JS-only sites, executin
 
 ## Clients
 
-### Reader App (macOS, iOS, Android, Web)
+### macOS & iOS Apps
 
-The reader app in [`apps/reader`](apps/reader/README.md) is a single TSX + Rust codebase built on [Native Shell](https://nsh.dev), running natively on macOS (AppKit), iOS (UIKit), Android, and the web. It maintains an offline local mirror via `/v1/sync`, caches articles for offline reading, tracks reading progress, and supports collections, tags, search, and W3C-anchored highlights.
+[`apps/macos`](apps/macos/README.md) (SwiftUI + AppKit) and [`apps/ios`](apps/ios/README.md) (SwiftUI + UIKit) are native Swift apps with no third-party dependencies. Each keeps an offline SQLite mirror via `/v1/sync` with FTS5 search, caches articles for offline reading, queues changes in a durable outbox while offline, and supports collections, tags, search, and W3C-anchored highlights. Both need Xcode 26+ and [XcodeGen](https://github.com/yonaskolb/XcodeGen):
 
 ```sh
-nsh run apps/reader                      # native desktop window (macOS)
-bun run reader:web                       # web target on http://127.0.0.1:8790
-nsh run apps/reader --target ios         # iOS Simulator (requires Xcode)
+cd apps/macos && xcodegen generate       # or apps/ios; then build the Lofu scheme
+(cd Packages/LofuCore && swift test)     # each app's core unit tests
 ```
 
-See [`apps/reader/README.md`](apps/reader/README.md) for packaging, iOS share extension builds, and platform notes, and [`apps/reader/android/README.md`](apps/reader/android/README.md) for Android APK builds and physical-device testing.
+See each app's README for build, signing, and TestFlight notes.
 
 ### Browser Extension (Chromium & Firefox)
 
@@ -187,9 +187,9 @@ lofu ls -c unsorted                      # the Trash is left out; --trashed true
 
 ### Saving from iOS Share Sheet
 
-The iOS app includes a native share extension ([`apps/reader/share`](apps/reader/share); see [`apps/reader/README.md`](apps/reader/README.md)) that adds **lofu** to every app's share sheet.
+The iOS app includes a native share extension ([`apps/ios/LofuShare`](apps/ios/LofuShare); see [`apps/ios/README.md`](apps/ios/README.md)) that adds **lofu** to every app's share sheet.
 
-If you're running a build without the share extension (e.g., plain `nsh package`), you can achieve the same zero-launch save with an Apple Shortcut. Create a shortcut, open **ⓘ**, enable *Show in Share Sheet*, and allow **URLs**, **Safari web pages**, and **Text**, then add:
+Without the app installed, you can achieve the same zero-launch save with an Apple Shortcut. Create a shortcut, open **ⓘ**, enable *Show in Share Sheet*, and allow **URLs**, **Safari web pages**, and **Text**, then add:
 
 1. **Get URLs from Input** (*Shortcut Input*) — extracts links even from wrapped share text (e.g., Xiaohongshu or Douyin).
 2. **Get Item from List**: *First Item*.
@@ -266,7 +266,7 @@ All performance numbers below were measured on the dev box (32 cores, loopback) 
 - **Worker-thread extraction**: Defuddle + linkedom run on a worker-thread pool that replaces timed-out workers. Defuddle costs ~450 ms CPU per large page (pre-stripping scripts/styles saved almost nothing), so worker parallelism keeps the API event loop responsive.
 - **Fetching**: Attempts HTTP/2 first for HTTPS with remembered per-host HTTP/1.1 fallback (some hosts such as `paulgraham.com` return 500 on HTTP/1.1), global + per-host concurrency limits, and CJK charset detection (GBK, Big5, Shift_JIS).
 - **Hard pages & bot walls**: Unreadable responses are detected rather than stored as junk. 401/403 bot walls and JS-only shells fall back to headless Chromium over raw CDP (blocking images, fonts, and media and polling until challenges clear). HTTP 200 captcha/challenge pages are detected, WeChat rate-limit captchas back off that host, PDFs are extracted via Poppler, and arXiv papers pull titles/abstracts from their abstract pages. On a real 897-link Raindrop library, honest failures dropped from **195 to 126** while extracted pages rose to **736** (Weibo, Notion, Feishu, and Google Docs now extract cleanly; Cloudflare Turnstile and Zhihu/Xiaohongshu login walls remain best saved via the browser extension).
-- **Site adapters** ([`apps/server/src/extract/sites/`](apps/server/src/extract/sites)): Per-site hooks can customize fetch behavior, call APIs directly, skip futile browser fallbacks, or rewrite parsed DOM before Defuddle runs (for both server fetches and extension captures). Includes adapters for GitHub (API READMEs with optional `LOFU_GITHUB_TOKEN`, raw files), WeChat (article body, author, publish date), V2EX (honest UA + replies), Xiaohongshu (page-state extraction + login-wall detection), and Zhihu (fast fail with actionable advice). On a 15-bookmark sample, a large GitHub README grew from **104 to 19,870 words**, all 203 WeChat articles gained missing publish dates, and 46 of 47 Xiaohongshu error pages stopped being stored as `ok`.
+- **Site adapters** ([`apps/server/src/extract/sites/`](apps/server/src/extract/sites)): Per-site hooks can customize fetch behavior, call APIs directly, skip futile browser fallbacks, or rewrite parsed DOM before Defuddle runs (for both server fetches and extension captures). Includes adapters for GitHub (API READMEs with optional `LOFU_GITHUB_TOKEN`, raw files), WeChat (article body, author, publish date), V2EX (honest UA + replies), X (posts and Articles from X's own APIs: long posts' full text, quoted posts, videos, Article bodies with their pictures and embedded posts), Xiaohongshu (page-state extraction + login-wall detection), and Zhihu (fast fail with actionable advice). On a 15-bookmark sample, a large GitHub README grew from **104 to 19,870 words**, all 203 WeChat articles gained missing publish dates, and 46 of 47 Xiaohongshu error pages stopped being stored as `ok`.
 - **Clean Markdown, SVG figures & Math** ([`apps/server/src/extract/markdown.ts`](apps/server/src/extract/markdown.ts)): Rewrites HTML constructs that raw Markdown drops before conversion — inline SVG diagrams are sanitized and stored as images under `/figures/<hash>` ([`extract/figures.ts`](apps/server/src/extract/figures.ts)), KaTeX/MathML stay TeX (`$…$`, `$$…$$`) and are rendered as signed SVGs via MathJax (`/math/`), merged-cell tables are flattened cleanly, and tag-like prose stays text. Bumping `MARKDOWN_VERSION` re-converts stored HTML off-thread. Across 731 saved articles, 131 with raw HTML were cleaned with zero changes to the other 600 in **~1.7 s** of worker CPU.
 - **Article images & proxy cache**: Images stay at their original URLs, are probed for dimensions (PNG, GIF, JPEG with EXIF rotation, WebP, AVIF, SVG) so native readers lay them out without 0&times;0 jumps, and load through `/img/<signature>?u=` without a `Referer` (avoiding WeChat/CSDN hotlink blocks). With `&w=1360`, wide JPEG/PNG/WebP assets are resized to WebP off the main thread via `Bun.Image`, deduplicated in-flight, and LRU-cached on disk (`data/server/images/`, bounded by `LOFU_IMAGE_CACHE_MB`, default `2048`). On a real library, **94% of 1,305 images** were measured; a GitHub README with 471 screenshots shrank from **122 MB to 35 MB**, with cached images serving in **~20 ms** (vs. 0.4–2.7 s origin fetches) and all 471 loading in **3.3 s** instead of **55 s**.
 
@@ -280,7 +280,8 @@ bun run typecheck                # TypeScript 7 (server, shared, extension)
 bun run lint                     # Biome check
 cargo clippy -p lofu-cli         # Rust CLI lints
 bun run ext:e2e                  # browser extension end-to-end tests in Chrome for Testing
-bun run reader:test              # Native Shell reader headless checks
+(cd apps/macos/Packages/LofuCore && swift test)   # macOS app core tests
+(cd apps/ios/Packages/LofuCore && swift test)     # iOS app core tests
 ```
 
 See [`CLAUDE.md`](CLAUDE.md) for core architectural invariants (single-writer `seq` ordering, append-only SQLite migrations, bounded prepared SQL shapes, and extraction quality guards).
@@ -289,4 +290,4 @@ See [`CLAUDE.md`](CLAUDE.md) for core architectural invariants (single-writer `s
 
 Licensed under the [MIT License](LICENSE).
 
-Reader icons are from [Lucide](https://lucide.dev) (ISC). See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for full third-party license notices.
+See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for third-party license notices.
