@@ -18,7 +18,6 @@ const bookmark = (id: string, over: Record<string, unknown> = {}) => ({
   collectionId: null,
   favorite: false,
   trashed: false,
-  readProgress: 0,
   wordCount: 1200,
   contentStatus: "ok",
   contentError: null,
@@ -754,7 +753,7 @@ test("desktop: the reader's ••• has the ways to open the page and what its
   expect(labels).toContain("Open in Browser");
   expect(labels).toContain("Copy Link");
   expect(labels).toContain("Move to > Unsorted");
-  for (const gone of ["Open in Reader", "Add to Favorites", "Share…", "Delete", "Mark as Read"]) {
+  for (const gone of ["Open in Reader", "Add to Favorites", "Share…", "Delete"]) {
     expect(labels).not.toContain(gone);
   }
   expect(labels.some((l) => l.startsWith("Edit"))).toBe(false);
@@ -851,20 +850,6 @@ test("times are shown on the clock Settings chooses", async () => {
   await app.chooseMenuItem("24-hour (15:43)");
   expect(app.storage()["prefs.v1"]).toContain('"timeFormat":"24h"');
   await app.waitFor("text:24-hour");
-});
-
-test("desktop: a bookmark is marked read or unread from its menu", async () => {
-  const log = { patches: [] as [string, unknown][], deletes: [] as string[] };
-  const app = await open("./App.tsx", { ...desktop, network: editable(log) });
-  await app.waitFor("text:Article bb");
-  await app.rightClick("id:card-bb");
-  await app.chooseMenuItem("Mark as Read");
-  await app.waitUntil(() => log.patches.length === 1);
-  expect(log.patches[0]).toEqual(["bb", { readProgress: 1 }]);
-  await app.rightClick("id:card-bb");
-  await app.chooseMenuItem("Mark as Unread");
-  await app.waitUntil(() => log.patches.length === 2);
-  expect(log.patches[1]).toEqual(["bb", { readProgress: 0 }]);
 });
 
 test("phone: deleting from the reader's ••• goes back to the list", async () => {
@@ -1387,9 +1372,10 @@ test("desktop: the library's view is a list, cards, headlines or a moodboard", a
     "Cover > Large",
     "Cover > Largest",
   ]);
-  // Show in Cards: tags on, the meta line off.
+  // Show in Cards: tags are on at first; off, then the meta line off.
+  expect(app.shows("text:#rust")).toBe(true);
   await app.chooseMenuItem("Tags");
-  await app.waitFor("text:#rust");
+  await app.waitUntil(() => !app.shows("text:#rust"));
   expect(app.shows("text:example.com  ·  Homelab  ·  Nov 4")).toBe(true);
   await app.press("id:view-button");
   await app.chooseMenuItem("Bookmark info");

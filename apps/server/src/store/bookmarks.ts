@@ -81,7 +81,6 @@ const UPDATE_COLUMNS = {
   collectionId: "collection_id",
   favorite: "favorite",
   trashed: "archived", // the column keeps its first name
-  readProgress: "read_progress",
   coverUrl: "cover_url",
   sort: "sort",
 } as const satisfies Partial<Record<keyof UpdateBookmark, string>>;
@@ -397,7 +396,10 @@ export class BookmarkStore {
       if (revived || input.html || existing.content_status === "failed") {
         this.jobs.enqueue("extract", existing.id, input.html ?? null, priority);
       }
-      return { id: existing.id, created: revived };
+      // Out of the Trash (or back from a tombstone) is a new save to whoever
+      // made it, not "already saved".
+      const trashedAfter = input.trashed ?? (restore ? false : existing.archived === 1);
+      return { id: existing.id, created: revived || (existing.archived === 1 && !trashedAfter) };
     })();
 
     this.hooks.changed();

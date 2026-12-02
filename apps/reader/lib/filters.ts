@@ -3,7 +3,7 @@ import { type BookmarkType, highlightCount, type Source, typeTitles } from "./st
 
 /*
  * The phone library's *Filter*: what narrows a list of bookmarks, as the
- * Library page's filters do but within the list open (Unread in All
+ * Library page's filters do but within the list open (Favorites in All
  * bookmarks, Articles in a collection). Kept by the page while it's open,
  * not on the device: a list that came back narrowed after a relaunch would
  * look as if bookmarks were missing. A search keeps the filter, and the
@@ -11,7 +11,7 @@ import { type BookmarkType, highlightCount, type Source, typeTitles } from "./st
  * to it, so its pages of hits are already narrowed.
  */
 
-export type Toggle = "unread" | "favorite" | "highlights" | "note" | "notag";
+export type Toggle = "favorite" | "highlights" | "note" | "notag";
 
 export interface ListFilter {
   /** Each one narrows further (and). */
@@ -23,7 +23,6 @@ export interface ListFilter {
 export const NO_FILTER: ListFilter = { toggles: [], type: null };
 
 export const toggleChoices: { value: Toggle; label: string; symbol: string }[] = [
-  { value: "unread", label: "Unread", symbol: "circle" },
   { value: "favorite", label: "Favorites", symbol: "star" },
   { value: "highlights", label: "With highlights", symbol: "highlighter" },
   { value: "note", label: "With a note", symbol: "note.text" },
@@ -40,11 +39,7 @@ export const typeChoices: { value: BookmarkType; symbol: string }[] = [
   { value: "link", symbol: "link" },
 ];
 
-/** Read: what the cards mark *Read* (`components/BookmarkCard.tsx`). */
-export const isUnread = (b: Bookmark) => b.readProgress < 0.98;
-
 const passes: Record<Toggle, (b: Bookmark) => boolean> = {
-  unread: isUnread,
   favorite: (b) => b.favorite,
   highlights: (b) => highlightCount(b.id) > 0,
   note: (b) => !!b.note?.trim(),
@@ -69,12 +64,9 @@ export const meets = (f: ListFilter, b: Bookmark) =>
 export const applyFilter = (f: ListFilter, list: Bookmark[]) =>
   isFiltered(f) ? list.filter((b) => meets(f, b)) : list;
 
-/** The conditions the server's search understands (all but *Unread*), to add to a query. */
+/** The conditions the server's search understands, to add to a query. */
 export const searchTerms = (f: ListFilter) =>
-  [
-    ...(f.type ? [`type:${f.type}`] : []),
-    ...f.toggles.flatMap((t) => (t === "unread" ? [] : [`${t}:true`])),
-  ].join(" ");
+  [...(f.type ? [`type:${f.type}`] : []), ...f.toggles.map((t) => `${t}:true`)].join(" ");
 
 export const toggled = (f: ListFilter, t: Toggle): ListFilter => ({
   ...f,

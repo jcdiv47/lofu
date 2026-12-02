@@ -2,10 +2,8 @@ import { Keyboard } from "lofu/native";
 import {
   batch,
   cleanup,
-  createAnimatedValue,
   effect,
   platform,
-  reduceMotion,
   safeArea,
   signal,
   Text,
@@ -15,7 +13,6 @@ import {
 } from "nsh";
 import {
   AlertDialog,
-  chain,
   createRichEditor,
   insertContentAt,
   link,
@@ -26,8 +23,6 @@ import {
   type RichEditorSession,
   type RichNodeJSON,
   StarterKit,
-  scrollIntoView,
-  setTextSelection,
   TableKit,
 } from "nsh/base";
 import { findQuote, quoteAt } from "../../../packages/shared/src/anchor";
@@ -104,7 +99,6 @@ import {
   pendingHighlights,
   addHighlight as saveHighlight,
   setHighlightCount,
-  setReadProgress,
   sync,
   updateBookmark,
 } from "../lib/store";
@@ -226,8 +220,6 @@ const PAGE = 150;
 const AHEAD_SCREENS = 2;
 /** How often a page is added when where the reader is can't be told. */
 const SLOW_PAGE_MS = 1500;
-/** Characters of text shown after the place an article reopens at, before it's revealed. */
-const RESTORE_AHEAD = 3000;
 
 const nodeCount = (n: RichNodeJSON): number =>
   1 + (n.content ?? []).reduce((sum, c) => sum + nodeCount(c), 0);
@@ -482,8 +474,8 @@ export function Reader(props: {
 
   /** Where the text shown ends (a document position); infinite once it all is. */
   let shownTo = Number.POSITIVE_INFINITY;
-  /** The pages still to add, to which editor, and the position to add them up to whatever the view. */
-  let pending: { ed: RichEditorSession; pages: RichNodeJSON[][]; wanted: number } | null = null;
+  /** The pages still to add, and the editor they go into. */
+  let pending: { ed: RichEditorSession; pages: RichNodeJSON[][] } | null = null;
   let pageTimer: ReturnType<typeof setTimeout> | null = null;
   let lastPage = 0;
   cleanup(() => {
@@ -525,8 +517,7 @@ export function Reader(props: {
     pageTimer = null;
     const p = pending;
     if (!p) return;
-    const want =
-      p.wanted > shownTo || ((await nearEnd(p.ed)) ?? Date.now() - lastPage > SLOW_PAGE_MS);
+    const want = (await nearEnd(p.ed)) ?? Date.now() - lastPage > SLOW_PAGE_MS;
     if (p !== pending) return;
     if (want) addPage();
     // Right after a page, look again once it's drawn.
@@ -550,17 +541,9 @@ export function Reader(props: {
     }
     ed.setContent({ ...doc, content: first }, "json");
     shownTo = sizeOf(first);
-    pending = { ed, pages: rest, wanted: 0 };
+    pending = { ed, pages: rest };
     lastPage = Date.now();
     pageTimer = setTimeout(() => void fill(), 200);
-  };
-
-  /** Shows the text up to `pos`, a page a frame, whatever the view. */
-  const showThrough = (pos: number) => {
-    if (!pending || isShown(pos)) return;
-    pending.wanted = Math.max(pending.wanted, pos);
-    if (pageTimer != null) clearTimeout(pageTimer);
-    pageTimer = setTimeout(() => void fill(), 0);
   };
 
   /** The article as shown: compared with the server's when that comes. */
@@ -628,13 +611,11 @@ export function Reader(props: {
     if (noted.note) index = withoutRange(index, noted.note.from, noted.note.to);
     present(ed, doc, doc !== parsed || ed !== parser, ed !== parser ? shownTo : 0);
     shown = markdown;
-    if (ed === parser) hideForRestore();
     batch(() => {
       editor.set(ed);
       status.set("");
       place(pendingHighlights(props.bookmark.id, a.highlights));
     });
-    if (ed === parser) restoreProgress();
   };
 
   /** The device's copy at once, then the server's (offline, the copy stays). */
@@ -687,158 +668,9 @@ export function Reader(props: {
     });
   };
 
-  // ---- Reading progress -------------------------------------------------
-  // The editor reports no scrolling, so every few seconds the reader asks
-  // which text is at the top of the view (once the pointer or a finger has
-  // been over the text, which is when the editor knows where it is on the
-  // page). Progress is that place's share of the text; reaching the end is 1.
   let host: ViewRef | null = null;
-  let restoring = false;
-  /** Where the view starts under the bars over it. */
-  const chromeTop = () =>
-    props.wide ? TOOLBAR + 8 : platform.os === "ios" ? safeArea().top + 54 : 0;
-
-  const textOffset = (pos: number) => toTextRange(index, pos, pos).start;
-
-  const measureProgress = async (): Promise<number | null> => {
-    const ed = untracked(editor);
-    const m = await host?.measure();
-    if (!ed || !m || !index.text.length) return null;
-    const x = m.pagePosition.x + sidePad() + 4;
-    const viewBottom = m.pagePosition.y + m.bounds.size.height - 24;
-    const top = ed.posAtPageCoords({ x, y: m.pagePosition.y + chromeTop() + 16 });
-    if (top == null) return null;
-    // The end is on screen: read. (The point at the view's bottom lies in
-    // the padding under the text there, so it can't tell; an article not
-    // much longer than the screen never got past its first percent.)
-    const last = index.pos[index.pos.length - 1];
-    const end =
-      last == null || !isShown(last)
-        ? null
-        : (ed.pageCoordsAtPos(last) as { y: number; height: number } | null);
-    if (end && end.y + end.height <= viewBottom) return 1;
-    const bottom = ed.posAtPageCoords({ x, y: viewBottom });
-    const len = index.text.length;
-    if (bottom != null && textOffset(bottom) >= len - 1) return 1;
-    return Math.min(1, textOffset(top) / len);
-  };
-
-  const saveProgress = async () => {
-    if (restoring) return;
-    const p = await measureProgress().catch(() => null);
-    if (p != null) setReadProgress(props.bookmark.id, Math.round(p * 1000) / 1000);
-  };
-  const progressTimer = setInterval(() => void saveProgress(), 4000);
-  cleanup(() => {
-    clearInterval(progressTimer);
-    void saveProgress();
-  });
-
-  /** Back where the reader left off, without showing the way there: the
-   * article stays hidden until it is at the place, then fades in (at once
-   * when the system asks for less motion). The place lands just under the
-   * bars. `scrollIntoView` moves the least, so the caret goes where the
-   * view's bottom edge should be, and the view follows it there. */
-  let restored = false;
-  let restoreFrame: number | null = null;
-  let revealTimer: ReturnType<typeof setTimeout> | null = null;
-  /** The selection let go a moment after the reveal, and the editor's views given their extras. */
-  let settleTimer: ReturnType<typeof setTimeout> | undefined;
   let attachTimer: ReturnType<typeof setTimeout> | undefined;
-  const fade = createAnimatedValue(1);
-  cleanup(() => {
-    if (restoreFrame != null) cancelAnimationFrame(restoreFrame);
-    if (revealTimer != null) clearTimeout(revealTimer);
-    clearTimeout(settleTimer);
-    clearTimeout(attachTimer);
-  });
-  const willRestore = () => {
-    const p = b().readProgress;
-    return !restored && p > 0.02 && p < 0.98 && index.text.length > 0;
-  };
-  /** Hides the article for `restoreProgress` (before it is first shown). */
-  const hideForRestore = () => {
-    if (willRestore()) fade.set(0);
-  };
-  let revealed = false;
-  const reveal = () => {
-    if (revealed) return;
-    revealed = true;
-    if (restoreFrame != null) cancelAnimationFrame(restoreFrame);
-    if (revealTimer != null) clearTimeout(revealTimer);
-    restoreFrame = null;
-    revealTimer = null;
-    if (untracked(reduceMotion)) fade.set(1);
-    else void fade.timing(1, { duration: 150, easing: "easeOut" });
-    settleTimer = setTimeout(() => {
-      restoring = false;
-      selection.set(null);
-    }, 100);
-  };
-  /** After `frames` frames (the editor scrolls once it has laid out). */
-  const afterFrames = (frames: number, then: () => void) => {
-    restoreFrame = requestAnimationFrame(() =>
-      frames <= 1 ? then() : afterFrames(frames - 1, then),
-    );
-  };
-  const restoreProgress = () => {
-    if (!willRestore()) return;
-    const p = b().readProgress;
-    restored = true;
-    restoring = true;
-    // Shown whatever happens: never a blank page for long. (A long article
-    // is shown a page at a time: the place, and a few screens after it,
-    // come first.)
-    revealTimer = setTimeout(reveal, 1000);
-    const end = index.pos[index.pos.length - 1];
-    const k = Math.min(index.pos.length - 1, Math.floor(p * index.text.length));
-    const at = index.pos[k];
-    const after = index.pos[Math.min(index.pos.length - 1, k + RESTORE_AHEAD)];
-    if (after != null && !isShown(after)) {
-      if (revealTimer != null) clearTimeout(revealTimer);
-      revealTimer = setTimeout(reveal, 5000);
-      showThrough(after);
-    }
-    let waited = false;
-    /** Each frame until the editor has laid the text out, then to the place. */
-    const attempt = async () => {
-      restoreFrame = null;
-      const ed = untracked(editor);
-      if (!ed || end == null || at == null) return reveal();
-      if (after != null && !isShown(after)) {
-        waited = true;
-        restoreFrame = requestAnimationFrame(() => void attempt());
-        return;
-      }
-      if (waited) {
-        // Its pages are in: from here, as long as a short article gets.
-        waited = false;
-        if (revealTimer != null) clearTimeout(revealTimer);
-        revealTimer = setTimeout(reveal, 1000);
-      }
-      const box = (pos: number) => ed.coordsAtPos(pos) as { y: number; height: number } | null;
-      const place = box(at);
-      // The text's end, once it's all shown (until then more comes after).
-      const last = isShown(end) ? box(end) : null;
-      const m = await host?.measure().catch(() => null);
-      const height = m?.bounds.size.height ?? 0;
-      // Shown already (it took too long): don't move what's being read.
-      if (revealed) return;
-      if (!place || (isShown(end) && !last) || height <= 0) {
-        restoreFrame = requestAnimationFrame(() => void attempt());
-        return;
-      }
-      // Where the view's top goes: no further than the caret can take it,
-      // the last line at the view's bottom (not the padding under it).
-      const bottom = last ? last.y + last.height : Number.POSITIVE_INFINITY;
-      const target = Math.max(0, Math.min(place.y - chromeTop() - 8, bottom - height));
-      // In the content box's points: the text starts `minPad` inside it.
-      const pos = ed.posAtCoords({ x: minPad + 4, y: target + height - 1 });
-      if (target > 0 && pos != null) ed.run(chain([setTextSelection(pos), scrollIntoView()]));
-      afterFrames(2, reveal);
-    };
-    restoreFrame = requestAnimationFrame(() => void attempt());
-  };
+  cleanup(() => clearTimeout(attachTimer));
 
   const underCaret = () => {
     const s = selection();
@@ -1119,9 +951,8 @@ export function Reader(props: {
               editMenu.attach();
             }}
             class="flex-1"
-            style={{ opacity: fade }}
             onSelectionChange={({ selection: s }) => {
-              if (!restoring) selection.set(s);
+              selection.set(s);
             }}
             bubbleMenu={bubble()}
             // Android's own selection bar (Copy, Select all) floats over the

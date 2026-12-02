@@ -26,7 +26,6 @@ const b = (id: string, over: Partial<Bookmark> = {}): Bookmark => ({
   collectionId: null,
   favorite: false,
   trashed: false,
-  readProgress: 0,
   wordCount: 1000,
   contentStatus: "ok",
   contentError: null,
@@ -40,9 +39,8 @@ const b = (id: string, over: Partial<Bookmark> = {}): Bookmark => ({
 const ids = (list: Bookmark[]) => list.map((x) => x.id);
 
 const list = [
-  b("unread"),
-  b("half", { readProgress: 0.5 }),
-  b("read", { readProgress: 1, favorite: true }),
+  b("plain"),
+  b("fav", { favorite: true }),
   b("noted", { note: "  why  ", tags: ["x"] }),
   b("blank-note", { note: "   " }),
   b("video", { type: "video", favorite: true, tags: ["y"] }),
@@ -52,33 +50,26 @@ test("no filter leaves the list as it is", () => {
   expect(applyFilter(NO_FILTER, list)).toBe(list);
 });
 
-test("toggles narrow together; a half-read page is unread", () => {
-  const unread = toggled(NO_FILTER, "unread");
-  expect(ids(applyFilter(unread, list))).toEqual([
-    "unread",
-    "half",
-    "noted",
-    "blank-note",
-    "video",
-  ]);
-  expect(ids(applyFilter(toggled(unread, "favorite"), list))).toEqual(["video"]);
+test("toggles narrow together", () => {
+  const fav = toggled(NO_FILTER, "favorite");
+  expect(ids(applyFilter(fav, list))).toEqual(["fav", "video"]);
+  expect(ids(applyFilter(toggled(fav, "notag"), list))).toEqual(["fav"]);
   // Toggling again drops it.
-  expect(toggled(unread, "unread")).toEqual(NO_FILTER);
+  expect(toggled(fav, "favorite")).toEqual(NO_FILTER);
 });
 
 test("a note of spaces is no note; a type narrows to one kind of page", () => {
   expect(ids(applyFilter(toggled(NO_FILTER, "note"), list))).toEqual(["noted"]);
   expect(ids(applyFilter({ toggles: [], type: "video" }, list))).toEqual(["video"]);
   expect(ids(applyFilter({ toggles: ["notag"], type: "article" }, list))).toEqual([
-    "unread",
-    "half",
-    "read",
+    "plain",
+    "fav",
     "blank-note",
   ]);
 });
 
-test("the search gets the conditions it knows, not Unread", () => {
-  expect(searchTerms({ toggles: ["unread", "favorite", "notag"], type: "video" })).toBe(
+test("the search gets the conditions it knows", () => {
+  expect(searchTerms({ toggles: ["favorite", "notag"], type: "video" })).toBe(
     "type:video favorite:true notag:true",
   );
   expect(searchTerms(NO_FILTER)).toBe("");
@@ -87,19 +78,19 @@ test("the search gets the conditions it knows, not Unread", () => {
 test("counts are of what the rest of the filter leaves", () => {
   const n = filterCounts({ toggles: ["favorite"], type: null }, list);
   expect(n.toggles.get("favorite")).toBe(2);
-  expect(n.toggles.get("unread")).toBe(1);
+  expect(n.toggles.get("notag")).toBe(1);
   expect(n.types.get("video")).toBe(1);
   expect(n.types.get("article")).toBe(1);
   // The type's own counts ignore the type picked.
   const typed = filterCounts({ toggles: [], type: "video" }, list);
-  expect(typed.types.get("article")).toBe(5);
+  expect(typed.types.get("article")).toBe(4);
 });
 
 test("chips name the parts in order, and each drops its own", () => {
-  const filter: ListFilter = { toggles: ["notag", "unread"], type: "video" };
-  expect(filterParts(filter).map((p) => p.label)).toEqual(["Videos", "Unread", "Without tags"]);
-  expect(without(filter, "type")).toEqual({ toggles: ["notag", "unread"], type: null });
-  expect(without(filter, "unread")).toEqual({ toggles: ["notag"], type: "video" });
+  const filter: ListFilter = { toggles: ["notag", "favorite"], type: "video" };
+  expect(filterParts(filter).map((p) => p.label)).toEqual(["Videos", "Favorites", "Without tags"]);
+  expect(without(filter, "type")).toEqual({ toggles: ["notag", "favorite"], type: null });
+  expect(without(filter, "favorite")).toEqual({ toggles: ["notag"], type: "video" });
 });
 
 test("a source doesn't offer what all its bookmarks are", () => {
