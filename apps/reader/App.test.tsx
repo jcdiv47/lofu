@@ -1372,9 +1372,10 @@ test("desktop: the library's view is a list, cards, headlines or a moodboard", a
     "Cover > Large",
     "Cover > Largest",
   ]);
-  // Show in Cards: tags on, the meta line off.
+  // Show in Cards: tags are on at first; off, then the meta line off.
+  expect(app.shows("text:#rust")).toBe(true);
   await app.chooseMenuItem("Tags");
-  await app.waitFor("text:#rust");
+  await app.waitUntil(() => !app.shows("text:#rust"));
   expect(app.shows("text:example.com  ·  Homelab  ·  Nov 4")).toBe(true);
   await app.press("id:view-button");
   await app.chooseMenuItem("Bookmark info");
