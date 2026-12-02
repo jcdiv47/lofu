@@ -392,7 +392,7 @@ export function SortButton(props: { source: Source }) {
   );
 }
 
-/** *View*: list, cards, headlines or moodboard for this source, or *Apply to all*. */
+/** *View*: list, cards, headlines or moodboard for this source, or *Apply to All*. */
 export function ViewButton(props: { source: Source }) {
   const now = () => currentView(props.source);
   return (
@@ -421,7 +421,7 @@ export function ViewButton(props: { source: Source }) {
             class={`items-center ${itemClass}`}
           >
             <Text class="text-ink" style={{ fontSize: 13.5, lineHeight: 18 }}>
-              Apply to all
+              Apply to All
             </Text>
           </MenuItem>
           <ViewOptions view={now()} />

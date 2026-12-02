@@ -80,7 +80,8 @@ function PaperCover(props: { b: Bookmark; height: number; radius?: number }) {
             fontSize: 13,
             lineHeight: 17,
             marginTop: 6,
-            numberOfLines: 5,
+            // As many whole lines as the card has room for under the name and its rule.
+            numberOfLines: Math.max(1, Math.floor((props.height - 46) / 17)),
           }}
         >
           {excerpt()}
