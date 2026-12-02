@@ -21,6 +21,8 @@ export type ToolbarItem =
       id: string;
       /** An SF Symbol. */
       symbol: string;
+      /** Text after the symbol, in the button itself (the reader's "2 not found"). */
+      title?: string;
       label: string;
       /** The symbol's color, or for a `prominent` item, its glass's. */
       tint?: string;

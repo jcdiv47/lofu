@@ -7,7 +7,8 @@
 //! The text views inside the editor's view are given a subclass of their own
 //! (as KVO does: same instance size, one method more) that answers
 //! `editMenuInteraction:menuForConfiguration:suggestedActions:` with the
-//! app's item first, then what UIKit suggested. Other text views keep their
+//! app's item after UIKit's first suggested group (Copy), before the rest
+//! (Look Up, Share). Other text views keep their
 //! class, so their menus are untouched.
 //!
 //! A chosen item comes back as the editor's label through `next`, which the
@@ -223,7 +224,10 @@ mod ios {
                     identifier: Option::<&NSString>::None,
                     handler: &*handler
                 ];
-                children.insert(0, action);
+                // After the system's first group (Copy), before Look Up
+                // and the rest, as the design has it.
+                let at = children.len().min(1);
+                children.insert(at, action);
             }
             let children = NSArray::from_retained_slice(&children);
             let menu: Retained<AnyObject> =

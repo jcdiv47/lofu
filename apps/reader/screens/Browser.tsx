@@ -1,23 +1,48 @@
-import { cleanup, safeAreaInsets, signal, Text, View, WebView, type WebViewRef } from "nsh";
 import {
-  NativeGlassBar,
-  nativeGlassBar,
-  nativeScrollEdges,
-  ScrollEdge,
-} from "../components/native";
-import { GlassButton, GlassGroup, GlassTint, IconButton, RoundGlassButton } from "../components/ui";
-import { openInBrowser } from "../lib/actions";
-import { glass } from "../lib/look";
+  cleanup,
+  effect,
+  Image,
+  reduceMotion,
+  safeAreaInsets,
+  signal,
+  Text,
+  untracked,
+  View,
+  WebView,
+  type WebViewRef,
+} from "nsh";
+import lockIcon from "../assets/icons/lock.svg";
+import { BookmarkDropdown } from "../components/BookmarkMenu";
+import { nativeScrollEdges, ScrollEdge } from "../components/native";
+import {
+  GlassButton,
+  GlassGroup,
+  GlassTint,
+  Icon,
+  IconButton,
+  RoundGlassButton,
+} from "../components/ui";
+import {
+  type BookmarkMenuOptions,
+  nativeMenus,
+  openInBrowser,
+  showBookmarkMenu,
+} from "../lib/actions";
+import type { Bookmark } from "../lib/api";
+import { glass, look } from "../lib/look";
+import { bookmark as current } from "../lib/store";
 import { contentLeft, nativeToolbar, useToolbar } from "../lib/toolbar";
 import { isAppLinkRefusal } from "../lib/web";
 
 /**
- * The room before the page's title that the window toolbar's Close and its
- * back, forward and reload take (macOS), from the content's left edge, until
- * the toolbar says where they end (its `mark`; measured on macOS 26, where
- * AppKit gives the space before them a slot of at least 36 points).
+ * The room before the page's title that the window toolbar's back pill
+ * takes (macOS), from the content's left edge, until the toolbar says where
+ * it ends (its `mark`; measured on macOS 26, where AppKit gives the space
+ * before it a slot of at least 36 points).
  */
-const NAV_ROOM = 214;
+const NAV_ROOM = 120;
+/** The window toolbar's items at the trailing end (macOS): back, forward, stop; the compass; •••. */
+const ACTIONS_ROOM = 220;
 
 /**
  * Silences the page: its videos and sounds, and those of the frames it can
@@ -43,18 +68,27 @@ const host = (url: string) => {
   }
 };
 
+const secure = (url: string) => url.startsWith("https:");
+
 /**
  * A saved page's original, in a web view: back and forward through what you
- * follow from it, reload, and a way out to the system's browser. Desktops get
- * a toolbar like the reader's; phones a bar along the bottom, under the
- * system header.
+ * follow from it, reload, a way out to the system's browser, and the
+ * bookmark's menu. Desktops get a toolbar like the reader's, with a thin
+ * line in the accent while the page loads; phones round buttons along the
+ * bottom, under the system header.
  */
 export function Browser(props: {
   url: string;
   onClose: () => void;
   wide: boolean;
+  /** The bookmark the page is the original of: its menu is the •••. */
+  bookmark?: Bookmark;
+  /** The desktops: what the back pill returns to ("Library"). */
+  backLabel?: string;
   /** Leading room for the window's controls when the sidebar is hidden. */
   toolbarInset?: number;
+  /** The page's title changed (the phone's bar shows it). */
+  onTitle?: (title: string) => void;
 }) {
   const at = signal({
     url: props.url,
@@ -80,6 +114,49 @@ export function Browser(props: {
   // Back from the menu (⌘[) or the system pops the page without Close.
   cleanup(silence);
 
+  effect(() => {
+    const title = at().title;
+    untracked(() => props.onTitle?.(title));
+  });
+
+  const b = () => (props.bookmark ? (current(props.bookmark.id) ?? props.bookmark) : null);
+  /** The bookmark's menu; it's the original already. Deleting it closes the page. */
+  const menuOptions = { omit: ["open-app"], onGone: leave } satisfies BookmarkMenuOptions;
+  const more = (point?: { x: number; y: number }) => {
+    const bm = b();
+    if (bm) void showBookmarkMenu(bm, { ...menuOptions, at: point });
+  };
+
+  /**
+   * How far the page has loaded, as a line under the toolbar (the desktops):
+   * no web view says, so it creeps most of the way while the page loads and
+   * fills when it's done. `null`: hidden.
+   */
+  const progress = signal<number | null>(null);
+  let progressTimer: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(progressTimer));
+  effect(() => {
+    const loading = at().loading;
+    untracked(() => {
+      clearTimeout(progressTimer);
+      if (loading) {
+        progress.set(0.08);
+        progressTimer = setTimeout(() => progress.set(0.8), 16);
+      } else if (progress() !== null) {
+        progress.set(1);
+        progressTimer = setTimeout(() => progress.set(null), 260);
+      }
+    });
+  });
+
+  const reloadOrStop = () => {
+    if (at().loading) web?.stopLoading();
+    else {
+      failed.set(null);
+      web?.reload();
+    }
+  };
+
   const back = () => (
     <IconButton
       name="back"
@@ -103,43 +180,15 @@ export function Browser(props: {
       name={at().loading ? "close" : "refresh"}
       label={at().loading ? "Stop loading" : "Reload"}
       testID="web-reload"
-      onPress={() => {
-        if (at().loading) web?.stopLoading();
-        else {
-          failed.set(null);
-          web?.reload();
-        }
-      }}
+      onPress={reloadOrStop}
     />
   );
-  const external = () => (
-    <IconButton
-      name="compass"
-      label="Open in browser"
-      testID="web-external"
-      onPress={() => openInBrowser(at().url)}
-    />
-  );
-
-  /** A press on the phone's native bar (`NativeGlassBar`), by its button's id. */
-  const barTap = (id: string) => {
-    if (id === "web-back") web?.goBack();
-    else if (id === "web-forward") web?.goForward();
-    else if (id === "web-external") openInBrowser(at().url);
-    else if (id === "web-reload") {
-      if (at().loading) web?.stopLoading();
-      else {
-        failed.set(null);
-        web?.reload();
-      }
-    }
-  };
 
   /** The Mac's window toolbar has the page's controls (`lib/toolbar.ts`). */
   const native = props.wide && nativeToolbar;
-  /** Where the window toolbar's reload ends, from the window's left edge, once it says. */
+  /** Where the window toolbar's back pill ends, from the window's left edge, once it says. */
   const navEnd = signal<number | null>(null);
-  /** The page's title starts after the controls, from the content's left edge. */
+  /** The page's title starts after the pill, from the content's left edge. */
   const navRoom = () => {
     const end = navEnd();
     return end == null ? 16 + NAV_ROOM : Math.max(16, end - contentLeft() + 10);
@@ -150,11 +199,13 @@ export function Browser(props: {
       {
         kind: "button",
         id: "close",
-        symbol: "xmark",
-        label: "Close page",
+        symbol: "chevron.left",
+        title: `‹ ${props.backLabel ?? "Library"}`,
+        label: `Back to the ${(props.backLabel ?? "Library").toLowerCase()}`,
         onPress: leave,
       },
-      { kind: "gap" },
+      { kind: "mark", id: "nav-end", onPlace: (_right, left) => navEnd.set(left) },
+      { kind: "flex" },
       {
         kind: "button",
         id: "web-back",
@@ -176,16 +227,9 @@ export function Browser(props: {
         id: "web-reload",
         symbol: at().loading ? "xmark" : "arrow.clockwise",
         label: at().loading ? "Stop loading" : "Reload",
-        onPress: () => {
-          if (at().loading) web?.stopLoading();
-          else {
-            failed.set(null);
-            web?.reload();
-          }
-        },
+        onPress: reloadOrStop,
       },
-      { kind: "mark", id: "nav-end", onPlace: (_right, left) => navEnd.set(left) },
-      { kind: "flex" },
+      { kind: "gap" },
       {
         kind: "button",
         id: "web-external",
@@ -193,6 +237,18 @@ export function Browser(props: {
         label: "Open in browser",
         onPress: () => openInBrowser(at().url),
       },
+      ...(props.bookmark
+        ? [
+            { kind: "gap" as const },
+            {
+              kind: "button" as const,
+              id: "web-more",
+              symbol: "ellipsis",
+              label: "More",
+              onPress: (point: { x: number; y: number }) => more(point),
+            },
+          ]
+        : []),
     ]);
   }
 
@@ -208,16 +264,24 @@ export function Browser(props: {
             height: native ? 52 : 60,
             paddingTop: native ? 0 : 8,
             paddingLeft: (props.toolbarInset ?? 0) + (native ? navRoom() : 16),
-            paddingRight: native ? 64 : 16,
+            paddingRight: native ? ACTIONS_ROOM : 16,
           }}
         >
           <If when={!native}>
-            <RoundGlassButton name="close" label="Close page" testID="web-close" onPress={leave} />
-            <GlassGroup>
-              {back()}
-              {forward()}
-              {reload()}
-            </GlassGroup>
+            <View
+              role="button"
+              accessibilityLabel={`Back to the ${(props.backLabel ?? "Library").toLowerCase()}`}
+              testID="web-close"
+              onPress={leave}
+              class="h-8 flex-row items-center gap-1 rounded-full pr-3.5 pl-2.5 active:opacity-60"
+              style={{ ...glass(), borderCurve: "continuous" }}
+            >
+              <GlassTint />
+              <Icon name="back" size={14} class="tint-ink" />
+              <Text class="text-ink" style={{ fontSize: 13, fontWeight: "500" }}>
+                {props.backLabel ?? "Library"}
+              </Text>
+            </View>
           </If>
           <View class="flex-1 px-1">
             <Text
@@ -227,16 +291,71 @@ export function Browser(props: {
             >
               {at().title || host(at().url)}
             </Text>
-            <Text class="truncate text-ink-faint" style={{ fontSize: 11.5 }}>
-              {host(at().url)}
-            </Text>
+            <View class="flex-row items-center gap-1">
+              <If when={secure(at().url)}>
+                <Image
+                  src={lockIcon}
+                  class="tint-ink-faint"
+                  accessibilityLabel="Secure"
+                  style={{ width: 10, height: 10 }}
+                />
+              </If>
+              <Text class="shrink truncate text-ink-faint" style={{ fontSize: 11.5 }}>
+                {host(at().url)}
+              </Text>
+            </View>
           </View>
           <If when={!native}>
+            <GlassGroup>
+              {back()}
+              {forward()}
+              {reload()}
+            </GlassGroup>
             <RoundGlassButton
               name="compass"
               label="Open in browser"
               testID="web-external"
               onPress={() => openInBrowser(at().url)}
+            />
+            <If when={b()}>
+              {(bm) => (
+                <GlassGroup round>
+                  <If
+                    when={nativeMenus}
+                    else={
+                      <BookmarkDropdown
+                        b={bm()}
+                        options={menuOptions}
+                        trigger={<IconButton name="more" label="More" testID="web-more" />}
+                      />
+                    }
+                  >
+                    <IconButton
+                      name="more"
+                      label="More"
+                      testID="web-more"
+                      onPress={(e) => more(e?.pagePosition)}
+                    />
+                  </If>
+                </GlassGroup>
+              )}
+            </If>
+          </If>
+        </View>
+        {/* The page loading: a line in the accent under the toolbar. */}
+        <View class="h-0.5" style={{ marginTop: -2 }}>
+          <If when={progress() !== null}>
+            <View
+              testID="web-progress"
+              class="h-0.5 w-full bg-stamp"
+              style={{
+                // Uncovered from the left as it loads.
+                clipPath: `inset(0 ${100 - Math.round((progress() ?? 0) * 100)}% 0 0)`,
+                opacity: progress() === 1 ? 0 : 1,
+                transitionProperty: "clip-path, opacity",
+                transitionDuration: reduceMotion() ? 0 : (progress() ?? 0) >= 0.8 ? 4000 : 200,
+                transitionTimingFunction: "ease-out",
+              }}
             />
           </If>
         </View>
@@ -278,54 +397,45 @@ export function Browser(props: {
         </If>
       </View>
       <If when={!props.wide}>
-        {/* A capsule of glass floating over the page, as Safari's on iOS 26. */}
+        {/* Four round buttons of glass along the foot of the page: back and
+            forward, then reload and the browser in the accent. */}
         <View
-          class="absolute right-0 left-0 items-center"
+          class="absolute right-0 left-0 flex-row items-center justify-between px-6"
           style={{ bottom: Math.max(insets().bottom, 12) + 4, pointerEvents: "box-none" }}
         >
           {nativeScrollEdges && <ScrollEdge edge="bottom" />}
-          <If
-            when={nativeGlassBar}
-            else={
-              <View
-                class="h-14 flex-row items-center gap-5 rounded-full px-4"
-                style={{ ...glass(), borderCurve: "continuous" }}
-              >
-                <GlassTint />
-                {back()}
-                {forward()}
-                {reload()}
-                {external()}
-              </View>
-            }
-          >
-            {/* The system's glass: it answers the touch as Safari's bar does. */}
-            <NativeGlassBar
-              testID="web-bar"
-              items={[
-                {
-                  id: "web-back",
-                  symbol: "chevron.left",
-                  label: "Back",
-                  disabled: !at().canGoBack,
-                },
-                {
-                  id: "web-forward",
-                  symbol: "chevron.right",
-                  label: "Forward",
-                  disabled: !at().canGoForward,
-                },
-                {
-                  id: "web-reload",
-                  symbol: at().loading ? "xmark" : "arrow.clockwise",
-                  label: at().loading ? "Stop loading" : "Reload",
-                },
-                { id: "web-external", symbol: "safari", label: "Open in browser" },
-              ]}
-              height={56}
-              onTap={(e) => barTap(e.id)}
-            />
-          </If>
+          <RoundGlassButton
+            name="back"
+            label="Back"
+            testID="web-back"
+            diameter={48}
+            disabled={!at().canGoBack}
+            onPress={() => web?.goBack()}
+          />
+          <RoundGlassButton
+            name="forward"
+            label="Forward"
+            testID="web-forward"
+            diameter={48}
+            disabled={!at().canGoForward}
+            onPress={() => web?.goForward()}
+          />
+          <RoundGlassButton
+            name={at().loading ? "close" : "refresh"}
+            label={at().loading ? "Stop loading" : "Reload"}
+            testID="web-reload"
+            diameter={48}
+            color={look().stamp}
+            onPress={reloadOrStop}
+          />
+          <RoundGlassButton
+            name="compass"
+            label="Open in browser"
+            testID="web-external"
+            diameter={48}
+            color={look().stamp}
+            onPress={() => openInBrowser(at().url)}
+          />
         </View>
       </If>
     </View>

@@ -23,7 +23,7 @@ async function listen() {
 }
 
 /**
- * Puts `title` first in the edit menu of the editor labelled `label` while
+ * Puts `title` after Copy in the edit menu of the editor labelled `label` while
  * the calling page is open; `onChoose` runs when it's chosen. Call `attach`
  * after the editor mounts and when it takes the focus (nsh may have made its
  * text view again). Does nothing unless `nativeEditMenu`.
