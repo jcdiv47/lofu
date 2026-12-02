@@ -108,7 +108,8 @@ jobs:
   reader:
     name: Reader (nsh)
     runs-on: macos-latest
-    timeout-minutes: 30
+    # A cold cache (a new nsh) rebuilds its crates: about 30 min, then the save.
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-reader
