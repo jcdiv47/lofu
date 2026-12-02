@@ -17,7 +17,6 @@ export interface BookmarkRow {
   collection_id: string | null;
   favorite: number;
   archived: number;
-  read_progress: number;
   word_count: number | null;
   lang: string | null;
   author: string | null;
@@ -79,7 +78,6 @@ export function toBookmark(r: BookmarkRow, images: ImageProxy): Bookmark {
     collectionId: r.collection_id,
     favorite: r.favorite === 1,
     trashed: r.archived === 1,
-    readProgress: r.read_progress,
     wordCount: r.word_count,
     lang: r.lang,
     author: r.author,

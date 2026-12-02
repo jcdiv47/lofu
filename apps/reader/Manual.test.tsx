@@ -17,7 +17,6 @@ const b = (id: string, sort: number): Bookmark => ({
   collectionId: "c1",
   favorite: false,
   trashed: false,
-  readProgress: 0,
   wordCount: 1000,
   contentStatus: "ok",
   contentError: null,

@@ -22,7 +22,6 @@ const iconFor: Record<string, (b: Bookmark) => IconName> = {
   copy: () => "link",
   share: () => "share",
   favorite: (b) => (b.favorite ? "starFill" : "star"),
-  "mark-read": () => "check",
   edit: () => "pencil",
   move: () => "folder",
   restore: () => "restore",

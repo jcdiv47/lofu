@@ -272,7 +272,7 @@ function enqueue(op: Op) {
   // nothing may be merged into it.
   const sending = flushing !== null && ops.length === 1;
   if (op.kind === "patch" && last?.kind === "patch" && last.id === op.id && !sending) {
-    // Consecutive edits of one bookmark (reading progress, say) are one.
+    // Consecutive edits of one bookmark are one.
     ops[ops.length - 1] = { ...last, patch: { ...last.patch, ...op.patch } };
   } else if (op.kind === "removeHighlight" && op.id.startsWith("local-")) {
     // Never sent: forget it instead.
@@ -593,13 +593,6 @@ export async function updateBookmark(id: string, patch: BookmarkPatch) {
   }
 }
 
-/** How far into the article the reader got (0–1): kept quietly, never undone. */
-export function setReadProgress(id: string, readProgress: number) {
-  const b = byId().get(id);
-  if (!b || Math.abs(b.readProgress - readProgress) < 0.005) return;
-  void updateBookmark(id, { readProgress }).catch(() => {});
-}
-
 /** Moves a bookmark to a collection (`null`: Unsorted); out of the Trash too. */
 export const moveBookmark = (id: string, collectionId: string | null) =>
   updateBookmark(id, { collectionId, trashed: false });
@@ -727,7 +720,6 @@ export async function addBookmark(
       collectionId: fields.collectionId ?? null,
       favorite: fields.favorite ?? false,
       trashed: false,
-      readProgress: 0,
       wordCount: null,
       contentStatus: "pending",
       contentError: null,

@@ -22,7 +22,6 @@ import {
   renameTag,
   restoreBookmark,
   type Source,
-  setReadProgress,
   sync,
   trashBookmark,
   updateBookmark,
@@ -315,7 +314,7 @@ export interface BookmarkAction {
 export interface BookmarkMenuOptions {
   /** Where the menu opens from, and the share picker with it. */
   at?: At;
-  /** The reader's own menu: no *Open in Reader*, nor *Mark as Read* (it keeps the place itself). */
+  /** The reader's own menu: no *Open in Reader*. */
   inReader?: boolean;
   /** Actions left out, which buttons beside the menu already do (the reader's toolbar). */
   omit?: readonly string[];
@@ -325,9 +324,6 @@ export interface BookmarkMenuOptions {
 
 /** What the reader's toolbar does itself, left out of its ••• menu. */
 export const toolbarActions = ["favorite", "share", "edit", "delete"] as const;
-
-/** Read to the end. */
-const isRead = (b: Bookmark) => b.readProgress >= 1;
 
 /** What can be done to a bookmark from its card, its row or the reader, in the menus' order. */
 export function bookmarkActions(b: Bookmark, o: BookmarkMenuOptions = {}): BookmarkAction[] {
@@ -366,14 +362,6 @@ export function bookmarkActions(b: Bookmark, o: BookmarkMenuOptions = {}): Bookm
       group: "bookmark",
       run: () => void updateBookmark(b.id, { favorite: !b.favorite }).catch(() => {}),
     },
-    !trashed &&
-      !o.inReader && {
-        id: "mark-read",
-        label: isRead(b) ? "Mark as Unread" : "Mark as Read",
-        symbol: isRead(b) ? "circle" : "checkmark.circle",
-        group: "bookmark",
-        run: () => setReadProgress(b.id, isRead(b) ? 0 : 1),
-      },
     !!edit && {
       id: "edit",
       label: "Edit Title, Tags and Note…",
