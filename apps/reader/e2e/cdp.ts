@@ -188,6 +188,25 @@ export async function launch(opts: {
       const b = await page.waitForText(text);
       await page.click(b.x + Math.min(b.w / 2, 20), b.y + b.h / 2);
     },
+    /** Box of the first element whose `aria-label` is `label` (an icon button), waiting up to `ms`. */
+    async waitForLabel(label: string, ms = 10_000) {
+      const end = Date.now() + ms;
+      while (Date.now() < end) {
+        const box = await page.eval<{ x: number; y: number; w: number; h: number } | null>(`(() => {
+          const el = document.querySelector(${JSON.stringify(`[aria-label="${label}"]`)});
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return r.width ? { x: r.x, y: r.y, w: r.width, h: r.height } : null;
+        })()`);
+        if (box) return box;
+        await Bun.sleep(100);
+      }
+      throw new Error(`label not shown within ${ms} ms: ${label}`);
+    },
+    async clickLabel(label: string) {
+      const b = await page.waitForLabel(label);
+      await page.click(b.x + b.w / 2, b.y + b.h / 2);
+    },
     async close() {
       ws.close();
       proc.kill();

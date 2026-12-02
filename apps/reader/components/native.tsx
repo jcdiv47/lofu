@@ -37,6 +37,7 @@ export const symbols = {
   forward: "chevron.right",
   globe: "globe",
   more: "ellipsis",
+  pencil: "pencil",
   plus: "plus",
   refresh: "arrow.clockwise",
   search: "magnifyingglass",

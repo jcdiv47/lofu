@@ -1,7 +1,7 @@
 /**
  * The highlight loop on the web target, with real input in Chrome for
- * Testing: a mouse drag selects text in the read-only RichEditor, the bubble
- * menu's "Highlight" saves a text-quote anchor to the server, a reload puts
+ * Testing: a mouse drag selects text in the read-only RichEditor, the
+ * toolbar's highlighter saves a text-quote anchor to the server, a reload puts
  * it back in place, a press inside it offers "Remove".
  *
  * Needs `nsh run App.tsx --target web` and a lofu server (LOFU_URL,
@@ -91,10 +91,11 @@ try {
   const target = "decide what to work on";
   const box = await page.waitForText(target);
   await page.drag(box.x + 1, box.y + box.h / 2, box.x + box.w - 1, box.y + box.h / 2);
-  const bubble = await page.waitForText("=Highlight", 3000).catch(() => null);
-  check("a mouse drag selects text and shows the Highlight bubble", Boolean(bubble));
+  // The toolbar offers its highlighter while text is selected.
+  const bubble = await page.waitForLabel("Highlight", 3000).catch(() => null);
+  check("a mouse drag selects text and the toolbar offers Highlight", Boolean(bubble));
   console.log(`  screenshot: ${await page.screenshot(SHOTS, "web-selection")}`);
-  if (bubble) await page.clickText("=Highlight");
+  if (bubble) await page.clickLabel("Highlight");
   await page.waitForText("2 highlights", 5000).catch(() => null);
   const saved = (
     await api<{ items: Highlight[] }>("GET", `/v1/bookmarks/${pg}/highlights`)
@@ -120,9 +121,9 @@ try {
   // A press inside it offers Remove.
   const inside = await page.waitForText(saved?.quote ?? target);
   await page.click(inside.x + inside.w / 2, inside.y + inside.h / 2);
-  const remove = await page.waitForText("Remove highlight", 3000).catch(() => null);
+  const remove = await page.waitForText("Remove Highlight", 3000).catch(() => null);
   check("a press inside a highlight offers Remove", Boolean(remove));
-  if (remove) await page.clickText("Remove highlight");
+  if (remove) await page.clickText("Remove Highlight");
   await page.waitForText("1 highlight", 5000).catch(() => null);
   const left = (await api<{ items: Highlight[] }>("GET", `/v1/bookmarks/${pg}/highlights`)).items;
   check(
@@ -142,8 +143,8 @@ try {
   const zhText = "组件尽量写成纯函数";
   const zhBox = await page.scrollTo(zhText);
   await page.drag(zhBox.x + 1, zhBox.y + zhBox.h / 2, zhBox.x + zhBox.w - 1, zhBox.y + zhBox.h / 2);
-  if (await page.waitForText("=Highlight", 3000).catch(() => null))
-    await page.clickText("=Highlight");
+  if (await page.waitForLabel("Highlight", 3000).catch(() => null))
+    await page.clickLabel("Highlight");
   await page.waitForText("1 highlight", 5000).catch(() => null);
   const zhSaved = (await api<{ items: Highlight[] }>("GET", `/v1/bookmarks/${zh}/highlights`))
     .items[0];

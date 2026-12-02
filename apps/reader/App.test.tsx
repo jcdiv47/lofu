@@ -333,7 +333,7 @@ test("desktop: the original opens in the app, and leaves for the browser on requ
   await app.press("label:Open in browser");
   expect(app.openedUrls()).toEqual(["https://example.com/a"]);
 
-  await app.press("label:Close page");
+  await app.press("id:web-close");
   await app.waitFor("id:article");
 });
 
@@ -735,7 +735,7 @@ test("desktop: a bookmark's menu opens it in the reader, the app or the browser"
   await app.rightClick("id:card-a");
   await app.chooseMenuItem("Open Original");
   await app.waitFor("id:web");
-  await app.press("label:Close page");
+  await app.press("id:web-close");
 
   await app.rightClick("id:card-a");
   await app.chooseMenuItem("Open in Reader");
@@ -743,17 +743,25 @@ test("desktop: a bookmark's menu opens it in the reader, the app or the browser"
   expect(app.openedUrls()).toEqual(["https://example.com/a"]);
 });
 
-test("desktop: the reader's ••• has the ways to open the page and what its toolbar hasn't", async () => {
+test("desktop: the reader's ••• has what its toolbar hasn't", async () => {
   const app = await open("./App.tsx", { ...desktop, network: readable });
   await app.press("text:Article a");
   await app.waitFor("text:Some text to read here.");
   await app.press("label:More");
   const labels = (app.menu() ?? []).map((m) => m.label);
-  expect(labels).toContain("Open Original");
-  expect(labels).toContain("Open in Browser");
   expect(labels).toContain("Copy Link");
   expect(labels).toContain("Move to > Unsorted");
-  for (const gone of ["Open in Reader", "Add to Favorites", "Share…", "Delete"]) {
+  // The toolbar opens the original and the browser itself.
+  expect(app.shows("label:Open original")).toBe(true);
+  expect(app.shows("label:Open in browser")).toBe(true);
+  for (const gone of [
+    "Open in Reader",
+    "Open Original",
+    "Open in Browser",
+    "Add to Favorites",
+    "Share…",
+    "Delete",
+  ]) {
     expect(labels).not.toContain(gone);
   }
   expect(labels.some((l) => l.startsWith("Edit"))).toBe(false);
@@ -903,14 +911,12 @@ test("desktop: a highlight the text has lost still counts, and can be removed", 
   await app.waitUntil(() => app.texts().some((t) => t.includes("1 not found")));
   // Opening it doesn't drop it from Highlights.
   expect(app.texts().join(" ")).toContain("Highlights 1");
-  const asked: string[] = [];
-  app.onDialog((d) => {
-    asked.push(d.message ?? "");
-    return "Remove it";
-  });
+  // The toolbar's "1 not found" opens a popover with the quote, to keep or remove.
   await app.press("label:Highlights not found");
+  await app.waitFor("id:lost-highlights");
+  expect(app.texts().join(" ")).toContain("“words that are gone”");
+  await app.press("id:remove-lost");
   await app.waitUntil(() => deleted.length > 0);
-  expect(asked[0]).toContain("“words that are gone”");
   await app.waitUntil(() => !app.texts().some((t) => t.includes("not found")));
 });
 

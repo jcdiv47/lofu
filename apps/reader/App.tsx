@@ -40,7 +40,7 @@ import {
 import { incomingShare, listenForShares } from "./lib/android";
 import type { Bookmark } from "./lib/api";
 import { loadSettings, shareLogin } from "./lib/api";
-import { glass, hasGlass, look } from "./lib/look";
+import { fonts, glass, hasGlass, look } from "./lib/look";
 import { prefs, setPrefs } from "./lib/prefs";
 import {
   bookmark as current,
@@ -329,6 +329,9 @@ function Desktop(props: { onReconnect: () => void }) {
                   <Browser
                     url={route.url}
                     wide
+                    bookmark={route.bookmark}
+                    // Back to what opened it: the reader, or the library.
+                    backLabel={nav.routes().at(-2)?.name === "reader" ? "Reader" : "Library"}
                     toolbarInset={toolbarInset()}
                     onClose={() => nav.pop()}
                   />
@@ -718,18 +721,47 @@ function Phone(props: { onReconnect: () => void }) {
           case "reader": {
             const b = () => current(route.bookmark.id) ?? route.bookmark;
             /** Off the stack, once deleted; only if it's still on top (a menu can outlive it). */
-            const back = () => {
+            const onTop = () => {
               const top = nav.routes().at(-1);
-              if (top?.name === "reader" && top.bookmark.id === route.bookmark.id) nav.pop();
+              return top?.name === "reader" && top.bookmark.id === route.bookmark.id;
             };
+            const back = () => {
+              if (onTop()) nav.pop();
+            };
+            const site = route.bookmark.domain.replace(/^www\./, "");
             return (
               <NavPage
                 animation={pageAnimation}
-                title={route.bookmark.domain.replace(/^www\./, "")}
+                title={site}
+                // iOS: the site in the reading serif.
+                headerTitle={platform.os === "ios" ? <HeaderTitle text={site} /> : undefined}
                 headerTransparent={platform.os === "ios"}
                 headerClass={headerClass}
                 class="bg-paper"
-                ios={{ headerRightSymbol: "ellipsis" }}
+                ios={{
+                  // Favorite, Edit and ••• on one capsule (the first item is the trailing one).
+                  headerRightItems: [
+                    {
+                      key: "reader-menu",
+                      symbol: "ellipsis",
+                      label: "More",
+                      onPress: () => void showBookmarkMenu(b(), { inReader: true, onGone: back }),
+                    },
+                    {
+                      key: "reader-edit",
+                      symbol: "pencil",
+                      label: "Edit title, tags and note",
+                      onPress: () => editBookmark(b()),
+                    },
+                    {
+                      key: "reader-favorite",
+                      symbol: b().favorite ? "star.fill" : "star",
+                      label: b().favorite ? "Remove from favorites" : "Add to favorites",
+                      onPress: () =>
+                        void updateBookmark(b().id, { favorite: !b().favorite }).catch(() => {}),
+                    },
+                  ],
+                }}
                 headerRight={
                   <View
                     role="button"
@@ -752,7 +784,12 @@ function Phone(props: { onReconnect: () => void }) {
                   onBack={() => nav.pop()}
                   onMore={(at) => void showBookmarkMenu(b(), { at, inReader: true, onGone: back })}
                 />
-                <Reader bookmark={route.bookmark} wide={false} onBack={() => nav.pop()} />
+                <Reader
+                  bookmark={route.bookmark}
+                  wide={false}
+                  onBack={() => nav.pop()}
+                  covered={() => !onTop()}
+                />
               </NavPage>
             );
           }
@@ -766,10 +803,14 @@ function Phone(props: { onReconnect: () => void }) {
             // The bookmark's menu, as the reader's: a site opened as a page (Settings)
             // has no reader, so this is where its actions are. Already the original here.
             const more = () => void showBookmarkMenu(b(), { omit: ["open-app"], onGone: back });
+            /** The page's own title once it says, in the bar (iOS, in the reading serif). */
+            const pageTitle = signal("");
+            const title = () => pageTitle() || route.domain.replace(/^www\./, "");
             return (
               <NavPage
                 animation={pageAnimation}
-                title={route.domain.replace(/^www\./, "")}
+                title={title()}
+                headerTitle={platform.os === "ios" ? <HeaderTitle text={title()} /> : undefined}
                 headerClass={solidHeaderClass}
                 class="bg-paper"
                 ios={{ headerRightSymbol: "ellipsis" }}
@@ -786,7 +827,13 @@ function Phone(props: { onReconnect: () => void }) {
                   </View>
                 }
               >
-                <Browser url={route.url} wide={false} onClose={() => nav.pop()} />
+                <Browser
+                  url={route.url}
+                  wide={false}
+                  bookmark={route.bookmark}
+                  onClose={() => nav.pop()}
+                  onTitle={(t) => pageTitle.set(t)}
+                />
               </NavPage>
             );
           }
@@ -864,6 +911,18 @@ function Phone(props: { onReconnect: () => void }) {
 }
 
 mount(App);
+
+/** iOS: a page's title in the system bar, in the reading serif (the reader, the original page). */
+function HeaderTitle(props: { text: string }) {
+  return (
+    <Text
+      class="truncate text-ink"
+      style={{ fontFamily: fonts.serif, fontSize: 17, fontWeight: "600", maxWidth: 220 }}
+    >
+      {props.text}
+    </Text>
+  );
+}
 
 /**
  * The web draws no navigation header (on iOS the system's bar has the title

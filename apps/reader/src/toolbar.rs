@@ -110,6 +110,8 @@ mod mac {
         /// `mark` (an invisible point whose place is reported, `report_marks`).
         kind: String,
         symbol: Option<String>,
+        /// `button`: text in the button (the reader's "2 not found"), in place of the symbol.
+        title: String,
         label: String,
         tint: Option<[f64; 4]>,
         prominent: bool,
@@ -128,6 +130,7 @@ mod mac {
             Some(Item {
                 id: s("id").unwrap_or_default(),
                 symbol: s("symbol"),
+                title: s("title").unwrap_or_default(),
                 label: s("label").unwrap_or_default(),
                 tint: crate::controls::parse_color(v.get("tint")),
                 prominent: v.get("prominent").and_then(Value::as_bool).unwrap_or(false),
@@ -632,7 +635,13 @@ mod mac {
                 "button" => {
                     let _: () = msg_send![made, setLabel: &*label];
                     let _: () = msg_send![made, setToolTip: &*label];
-                    if let Some(symbol) = &item.symbol {
+                    // A titled button is its text alone: AppKit draws a toolbar
+                    // item's title only where it has no image.
+                    let title = NSString::from_str(&item.title);
+                    let _: () = msg_send![made, setTitle: &*title];
+                    if !item.title.is_empty() {
+                        let _: () = msg_send![made, setImage: Option::<&AnyObject>::None];
+                    } else if let Some(symbol) = &item.symbol {
                         let mut image: Option<Retained<AnyObject>> = msg_send![
                             class!(NSImage),
                             imageWithSystemSymbolName: &*NSString::from_str(symbol),

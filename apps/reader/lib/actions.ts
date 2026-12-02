@@ -430,15 +430,21 @@ export const nativeMenus = platform.os !== "web";
  * a row of tiles at the top, then its link, the bookmark itself and Delete,
  * each a group. The collections are a submenu of *Move to*, the one it's in
  * checked. The edit item is short, with what it edits under it, since the
- * menu is narrow.
+ * menu is narrow. `page`: the menu of the page showing the bookmark (the
+ * reader, the original), which says what it is: the ways to open it are
+ * symbols alone, Favorite is checked when it is one, and Edit is "Edit…".
  */
-function menuEntries(b: Bookmark, actions: BookmarkAction[]): MenuEntry[] {
+function menuEntries(b: Bookmark, actions: BookmarkAction[], page = false): MenuEntry[] {
   const entry = (a: BookmarkAction): MenuEntry =>
     a.id === "move"
       ? { title: a.label, symbol: a.symbol, children: moveEntries(b) }
       : a.id === "edit"
-        ? { id: a.id, title: "Edit", subtitle: "Title, tags and note", symbol: a.symbol }
-        : { id: a.id, title: a.label, symbol: a.symbol, destructive: a.destructive };
+        ? page
+          ? { id: a.id, title: "Edit…", symbol: a.symbol }
+          : { id: a.id, title: "Edit", subtitle: "Title, tags and note", symbol: a.symbol }
+        : page && a.id === "favorite"
+          ? { id: a.id, title: "Favorite", symbol: "star", checked: b.favorite }
+          : { id: a.id, title: a.label, symbol: a.symbol, destructive: a.destructive };
   const opens = actions.filter((a) => a.group === "open");
   const rest = actions.filter((a) => a.group !== "open");
   const row: MenuEntry[] =
@@ -447,7 +453,7 @@ function menuEntries(b: Bookmark, actions: BookmarkAction[]): MenuEntry[] {
           {
             // Untitled: an inline menu's title is drawn as a heading.
             title: "",
-            row: "medium",
+            row: page ? "small" : "medium",
             children: opens.map((a) => ({ id: a.id, title: a.short ?? a.label, symbol: a.symbol })),
           },
         ]
@@ -484,7 +490,8 @@ export async function showBookmarkMenu(b: Bookmark, o: BookmarkMenuOptions = {})
   if (systemMenus) {
     // Untitled: the menu grows out of the row or the reader, which already say
     // which bookmark it is, and a long title took the top of the menu.
-    const id = await systemMenu("", menuEntries(b, actions), o.at);
+    const page = !!o.inReader || !!o.omit?.includes("open-app");
+    const id = await systemMenu("", menuEntries(b, actions, page), o.at);
     if (id?.startsWith("to:")) move(b, id.slice(3) || null);
     else actions.find((a) => a.id === id)?.run();
     return;
