@@ -1,9 +1,10 @@
 import { TextPrompt } from "lofu/native";
-import { batch, keyboardFrame, safeArea, signal, Text, View } from "nsh";
+import { batch, keyboardFrame, safeArea, signal, Text, View, windowSize } from "nsh";
 import { Input } from "nsh/base";
+import { isAvailable as desktop } from "nsh/desktop";
 import { onAndroidBack } from "../lib/android";
 import { glass, look } from "../lib/look";
-import { ErrorText, GlassButton, GlassTint } from "./ui";
+import { ActionButton, ErrorText, GlassButton, GlassTint } from "./ui";
 
 /**
  * Asks for a line of text (a new name). On iOS, the system's alert with a
@@ -15,6 +16,8 @@ import { ErrorText, GlassButton, GlassTint } from "./ui";
  */
 interface Ask {
   title: string;
+  /** What to know before confirming (a rename that merges), under the field. */
+  message?: string;
   value: string;
   placeholder: string;
   confirm: string;
@@ -37,7 +40,7 @@ export function promptText(opts: Omit<Ask, "done">): Promise<boolean> {
 
 /** The system's alert, asked again with the error until `run` succeeds or it's cancelled. */
 async function askSystem(opts: Omit<Ask, "done">): Promise<boolean> {
-  let message = "";
+  let message = opts.message ?? "";
   let value = opts.value;
   for (;;) {
     const answer = JSON.parse(
@@ -64,18 +67,22 @@ async function askSystem(opts: Omit<Ask, "done">): Promise<boolean> {
 
 /** Mounted once, over everything else (`App.tsx`). */
 export function PromptHost() {
-  return <If when={asking()}>{(a) => <PromptCard ask={a()} />}</If>;
+  return (
+    <If when={asking()}>
+      {(a) => (desktop ? <PromptSheet ask={a()} /> : <PromptCard ask={a()} />)}
+    </If>
+  );
 }
 
-function PromptCard(props: { ask: Ask }) {
-  const text = signal(props.ask.value);
+/** The work a prompt does on confirm, and its busy and error states. */
+function usePrompt(ask: Ask) {
+  const text = signal(ask.value);
   const busy = signal(false);
   const error = signal("");
   const close = (ok: boolean) => {
     asking.set(null);
-    props.ask.done(ok);
+    ask.done(ok);
   };
-  onAndroidBack(() => close(false));
   const submit = async () => {
     if (!text().trim() || busy()) return;
     batch(() => {
@@ -83,7 +90,7 @@ function PromptCard(props: { ask: Ask }) {
       error.set("");
     });
     try {
-      await props.ask.run(text().trim());
+      await ask.run(text().trim());
       close(true);
     } catch (e) {
       batch(() => {
@@ -92,6 +99,77 @@ function PromptCard(props: { ask: Ask }) {
       });
     }
   };
+  return { text, busy, error, close, submit };
+}
+
+/**
+ * The desktop's prompt, as the Mac's small sheets: the title at the top
+ * left, the field ringed in the stamp, what to know under it, and compact
+ * Cancel and confirm (red) at the bottom right.
+ */
+function PromptSheet(props: { ask: Ask }) {
+  const p = usePrompt(props.ask);
+  return (
+    <View class="absolute inset-0" style={{ zIndex: 100 }}>
+      <View class="absolute inset-0 bg-black/20" onPress={() => p.close(false)} />
+      <View
+        class="absolute right-0 left-0 items-center px-5"
+        style={{ top: Math.max(120, windowSize().height * 0.39) }}
+      >
+        <View
+          testID="prompt-card"
+          class="w-full gap-3 overflow-hidden rounded-[18px] p-5"
+          style={{ ...glass(), borderCurve: "continuous", maxWidth: 360 }}
+        >
+          <GlassTint radius={18} color={look().sheetTint} />
+          <Text class="text-ink" style={{ fontSize: 13, fontWeight: "700" }}>
+            {props.ask.title}
+          </Text>
+          <Input
+            testID="prompt-text"
+            value={p.text()}
+            placeholder={props.ask.placeholder}
+            autoFocus
+            autoCorrect={false}
+            returnKeyType="done"
+            onChange={({ value }) => {
+              batch(() => {
+                p.text.set(value);
+                p.error.set("");
+              });
+            }}
+            onSubmit={() => void p.submit()}
+            class="rounded-md border border-rule bg-card px-2 text-ink placeholder:text-ink-faint focus:border-stamp"
+            style={{ height: 28, fontSize: 13 }}
+          />
+          <If when={props.ask.message}>
+            <Text class="text-ink-soft" style={{ fontSize: 12, lineHeight: 16 }}>
+              {props.ask.message}
+            </Text>
+          </If>
+          <If when={p.error()}>
+            <ErrorText text={p.error()} />
+          </If>
+          <View class="flex-row items-center justify-end gap-2 pt-1">
+            <ActionButton compact variant="cancel" label="Cancel" onPress={() => p.close(false)} />
+            <ActionButton
+              compact
+              testID="prompt-confirm"
+              busy={p.busy()}
+              disabled={!p.text().trim()}
+              label={p.busy() ? "Saving…" : props.ask.confirm}
+              onPress={() => void p.submit()}
+            />
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function PromptCard(props: { ask: Ask }) {
+  const { text, busy, error, close, submit } = usePrompt(props.ask);
+  onAndroidBack(() => close(false));
   /** Over the keyboard on phones; a third of the way down elsewhere. */
   const top = () =>
     keyboardFrame().height > 0
@@ -132,6 +210,11 @@ function PromptCard(props: { ask: Ask }) {
               style={{ fontSize: 17 }}
             />
           </View>
+          <If when={props.ask.message}>
+            <Text class="text-center text-ink-soft" style={{ fontSize: 13, lineHeight: 18 }}>
+              {props.ask.message}
+            </Text>
+          </If>
           <If when={error()}>
             <ErrorText text={error()} />
           </If>

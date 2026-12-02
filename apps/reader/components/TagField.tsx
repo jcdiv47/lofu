@@ -41,6 +41,12 @@ export function TagField(props: {
   onSubmit?: () => void;
   testID?: string;
   placeholder?: string;
+  /**
+   * A phone's card: the chips on a line of their own, the input under them
+   * and, while something is typed, the tags it matches as rows (the
+   * design's completion list) rather than pills.
+   */
+  rows?: boolean;
 }) {
   const focused = signal(false);
   const active = signal(-1);
@@ -155,60 +161,100 @@ export function TagField(props: {
     cleanup(off);
   });
 
+  /** A tag added: tag-green on a wash of it, with an × that takes it off. */
+  const chip = (t: () => string, size: number) => (
+    <View
+      testID={`tag-chip-${t()}`}
+      class="flex-row items-center gap-1 rounded-full bg-tag/15 py-1 pr-1 pl-2.5"
+      style={{ maxWidth: 260 }}
+    >
+      <Text class="shrink truncate text-tag" style={{ fontSize: size }}>
+        #{t()}
+      </Text>
+      <View
+        role="button"
+        accessibilityLabel={`Remove tag ${t()}`}
+        focusable={false}
+        onPress={() => remove(t())}
+        class="h-4.5 w-4.5 items-center justify-center rounded-full hover:bg-selected active:opacity-60"
+      >
+        <Icon name="close" size={9} class="tint-tag" />
+      </View>
+    </View>
+  );
+
+  const field = (cls: string, height: number, size: number) => (
+    <Input
+      testID={props.testID}
+      ref={(r) => {
+        input = r;
+      }}
+      value={props.query()}
+      placeholder={props.placeholder ?? "Add a tag…"}
+      autoCapitalize="none"
+      autoCorrect={false}
+      submitBehavior="submit"
+      returnKeyType="done"
+      onChange={({ value }) => onChange(value)}
+      onSubmit={onSubmit}
+      onKeyPress={({ key }) => {
+        onFocus();
+        const last = props.value().at(-1);
+        if (key === "Backspace" && !props.query() && last) remove(last);
+      }}
+      onFocus={onFocus}
+      onBlur={onBlur}
+      class={cls}
+      style={{ height, fontSize: size }}
+    />
+  );
+
+  if (props.rows)
+    return (
+      <View>
+        <If when={props.value().length}>
+          <View class="flex-row flex-wrap gap-1.5 border-b border-rule-soft py-3">
+            <Each of={props.value()}>{(t) => chip(t, 15)}</Each>
+          </View>
+        </If>
+        {field("text-ink placeholder:text-ink-faint", 52, 17)}
+        <If when={props.query().trim()}>
+          <Each of={pills().slice(0, 6)} key={(p) => p.key}>
+            {(pill, i) => (
+              <View
+                role="button"
+                testID={`tag-suggest-${pill().key}`}
+                accessibilityLabel={pill().create ? pill().label : `Add ${pill().label}`}
+                accessibilityState={{ selected: i() === active() }}
+                focusable={false}
+                onPress={() => pick(pill())}
+                class="flex-row items-center gap-4 border-t border-rule-soft active:opacity-60"
+                style={{ minHeight: 49 }}
+              >
+                <View class="items-center" style={{ width: 16 }}>
+                  <Icon name={pill().create ? "plus" : "hash"} size={15} class="tint-stamp" />
+                </View>
+                <Text class="flex-1 truncate text-stamp" style={{ fontSize: 17 }}>
+                  {pill().create ? pill().label : pill().name}
+                </Text>
+              </View>
+            )}
+          </Each>
+        </If>
+      </View>
+    );
+
   return (
     <View class="gap-1.5">
       <View
         focusable={false}
         onPress={() => input?.focus()}
         class={`min-h-10 flex-row flex-wrap items-center gap-1.5 rounded-xl border bg-card py-1.5 pr-2 pl-1.5 ${
-          focused() ? "border-ink-faint" : "border-rule"
+          focused() ? "border-stamp" : "border-rule"
         }`}
       >
-        <Each of={props.value()}>
-          {(t) => (
-            <View
-              testID={`tag-chip-${t()}`}
-              class="flex-row items-center gap-1 rounded-full bg-field py-1 pr-1 pl-2.5"
-              style={{ maxWidth: 260 }}
-            >
-              <Text class="shrink truncate text-ink" style={{ fontSize: 13 }}>
-                #{t()}
-              </Text>
-              <View
-                role="button"
-                accessibilityLabel={`Remove tag ${t()}`}
-                focusable={false}
-                onPress={() => remove(t())}
-                class="h-4.5 w-4.5 items-center justify-center rounded-full hover:bg-selected active:opacity-60"
-              >
-                <Icon name="close" size={9} />
-              </View>
-            </View>
-          )}
-        </Each>
-        <Input
-          testID={props.testID}
-          ref={(r) => {
-            input = r;
-          }}
-          value={props.query()}
-          placeholder={props.placeholder ?? "Add a tag…"}
-          autoCapitalize="none"
-          autoCorrect={false}
-          submitBehavior="submit"
-          returnKeyType="done"
-          onChange={({ value }) => onChange(value)}
-          onSubmit={onSubmit}
-          onKeyPress={({ key }) => {
-            onFocus();
-            const last = props.value().at(-1);
-            if (key === "Backspace" && !props.query() && last) remove(last);
-          }}
-          onFocus={onFocus}
-          onBlur={onBlur}
-          class="min-w-30 flex-1 px-1.5 text-ink placeholder:text-ink-faint"
-          style={{ height: 28, fontSize: 15 }}
-        />
+        <Each of={props.value()}>{(t) => chip(t, 13)}</Each>
+        {field("min-w-30 flex-1 px-1.5 text-ink placeholder:text-ink-faint", 28, 15)}
       </View>
       <If when={pills().length || hidden()}>
         <Scroll

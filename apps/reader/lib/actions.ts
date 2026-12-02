@@ -581,7 +581,7 @@ export async function showSourceMenu(s: Source, at?: At, onGone?: () => void) {
 /** Asks for a new collection's name and makes it; `onCreated` gets it once the server has. */
 export const newCollectionPrompt = (onCreated?: (id: string) => void) =>
   promptText({
-    title: "New collection",
+    title: "New Collection",
     value: "",
     placeholder: "Name",
     confirm: "Create",
@@ -593,7 +593,7 @@ export const newCollectionPrompt = (onCreated?: (id: string) => void) =>
 
 const renameCollectionPrompt = (id: string) =>
   promptText({
-    title: "Rename collection",
+    title: "Rename Collection",
     value: collectionName(id),
     placeholder: "Name",
     confirm: "Rename",
@@ -621,7 +621,8 @@ async function confirmDeleteCollection(id: string, onGone?: () => void) {
 
 const renameTagPrompt = (name: string, onGone?: () => void) =>
   promptText({
-    title: "Rename tag",
+    title: `Rename #${name}`,
+    message: "Bookmarks that already have the new tag keep one copy of it (a merge).",
     value: name,
     placeholder: "Tag",
     confirm: "Rename",

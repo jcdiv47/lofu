@@ -26,7 +26,8 @@
       ]
     },
     "host": ["lofu.secret.read", "lofu.secret.write", "lofu.keyboard.keepAway"],
-    "share": true
+    "share": true,
+    "windows": true
   },
   "ios": {
     "infoPlist": {

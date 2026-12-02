@@ -70,9 +70,18 @@ const shareable = {
 
 test("first launch asks for the server", async () => {
   const app = await open("./App.tsx");
-  await app.waitFor("text:Server address");
-  expect(app.texts()).toContain("API token");
+  await app.waitFor("text:Your Server");
+  expect(app.shows("label:Server address")).toBe(true);
+  expect(app.shows("label:API token")).toBe(true);
   expect(app.shows("id:connect")).toBe(true);
+});
+
+test("desktop: first launch centres the mascot, the name and the fields; the token is hidden", async () => {
+  const app = await open("./App.tsx", { platform: "macos", width: 1200, height: 800 });
+  await app.waitFor("text:Connect to your lofu server to read your bookmarks here.");
+  expect(app.texts().join(" ")).toContain("bun run stack:token create <name>");
+  await app.type("id:token", "lofu_secret");
+  expect(app.texts().join(" ")).not.toContain("lofu_secret");
 });
 
 test("connecting checks the server before saving", async () => {
@@ -763,12 +772,14 @@ test("desktop: a tap opens bookmarks where Settings says", async () => {
   const app = await open("./App.tsx", { ...desktop, network: readable });
   await app.waitFor("text:Article a");
   await app.press("id:settings");
+  // Settings is a window of its own, a pane per tab.
+  await app.press("id:settings-tab-reading");
   // A pop-up button in its row, with the system's menu.
   await app.waitFor("id:open-in");
   await app.press("id:open-in");
   await app.chooseMenuItem("Original page, in your browser");
   expect(app.storage()["prefs.v1"]).toContain('"openIn":"browser"');
-  await app.press("id:settings-done");
+  await app.window("settings").pressClose();
   await app.press("text:Article a");
   expect(app.openedUrls()).toEqual(["https://example.com/a"]);
   expect(app.shows("id:article")).toBe(false);
@@ -812,6 +823,7 @@ test("desktop: Settings adds and removes the sites opened as web pages", async (
   });
   await app.waitFor("text:Article a");
   await app.press("id:settings");
+  await app.press("id:settings-tab-reading");
   await app.waitFor("id:sites-new");
   await app.type("id:sites-new", "not a site");
   await app.press("id:sites-add");
@@ -844,6 +856,7 @@ test("times are shown on the clock Settings chooses", async () => {
   const app = await open("./App.tsx", { ...desktop, network: readable });
   await app.waitFor("text:Article a");
   await app.press("id:settings");
+  await app.press("id:settings-tab-reading");
   await app.waitFor("id:time-format");
   await app.press("id:time-format");
   expect((app.menu() ?? []).map((m) => m.label)).toContain("24-hour (15:43)");
@@ -1603,4 +1616,100 @@ test("a server whose database was replaced is synced again from the start", asyn
   await app.press("id:sync");
   await app.waitUntil(() => sinces.length > after);
   expect(sinces[after]).toBe("3");
+});
+
+test("desktop: Settings' Connection tab shows the library and its sync, and signs out", async () => {
+  const app = await open("./App.tsx", { ...desktop, network: readable });
+  await app.waitFor("text:Article a");
+  await app.press("id:settings");
+  await app.waitFor("id:settings-library");
+  expect(app.windowIds()).toContain("settings");
+  expect(app.texts()).toContain("3 bookmarks, 1 collection");
+  expect(app.texts()).toContain("Waiting to send");
+  expect(app.texts()).toContain("just now");
+  const asked: string[] = [];
+  app.onDialog((d) => {
+    asked.push(d.title ?? "");
+    return "Sign Out";
+  });
+  await app.press("id:settings-sign-out");
+  await app.waitFor("text:Connect to your lofu server to read your bookmarks here.");
+  expect(asked).toEqual(["Sign out of lofu?"]);
+  expect(app.storage().server).toBeUndefined();
+  expect(app.storage().token).toBeUndefined();
+  expect(app.storage()["library.v3"]).toBeUndefined();
+  expect(app.value("id:server")).toBe("");
+});
+
+test("signing out warns of changes that haven't reached the server", async () => {
+  const app = await open("./App.tsx", {
+    ...desktop,
+    network: readable,
+    storage: {
+      ...saved.storage,
+      "outbox.v1": JSON.stringify([{ kind: "patch", id: "a", patch: { favorite: true } }]),
+    },
+  });
+  await app.waitFor("text:Article a");
+  await app.press("id:settings");
+  const said: string[] = [];
+  app.onDialog((d) => {
+    said.push(d.message ?? "");
+    return "Cancel";
+  });
+  await app.waitFor("id:settings-sign-out");
+  await app.press("id:settings-sign-out");
+  await app.waitUntil(() => said.length > 0);
+  expect(said[0]).toContain("1 change hasn't reached the server");
+  // Cancelled: still signed in.
+  expect(app.storage().token).toBe("lofu_test");
+});
+
+test("phone: Settings is a sheet: Sync Now, the sites' own page, and Sign Out", async () => {
+  const app = await open("./App.tsx", {
+    ...saved,
+    platform: "web",
+    width: 390,
+    height: 800,
+    network: readable,
+  });
+  await app.waitFor("id:source-all");
+  await app.press("id:settings");
+  await app.waitFor("id:settings-sign-out");
+  expect(app.texts()).toContain("Change Server or Token…");
+  expect(app.texts()).toContain("lofu.test");
+  expect(app.texts()).toContain("lofu_test…");
+  await app.press("id:settings-sites");
+  await app.waitFor("id:sites-new");
+  expect(app.texts()).toContain("Open as Web Pages");
+  await app.press("id:sheet-back");
+  await app.waitFor("id:settings-change-connection");
+  await app.press("id:settings-change-connection");
+  await app.waitFor("text:Your Server");
+  await app.press("id:sheet-cancel");
+  await app.waitFor("id:settings-sign-out");
+  app.onDialog(() => "Sign Out");
+  await app.press("id:settings-sign-out");
+  await app.waitFor("text:Your Server");
+  expect(app.storage().token).toBeUndefined();
+});
+
+test("desktop: Edit moves a bookmark to a collection and makes it a favorite", async () => {
+  const log = { patches: [] as [string, unknown][], deletes: [] as string[] };
+  const app = await open("./App.tsx", {
+    ...desktop,
+    network: { ...editable(log), ...readable },
+  });
+  await app.waitFor("text:Article bb");
+  await app.rightClick("id:card-a");
+  await app.chooseMenuItem("Edit Title, Tags and Note…");
+  await app.waitFor("id:edit-collection");
+  expect(app.texts()).toContain("Homelab");
+  await app.press("id:edit-collection");
+  await app.chooseMenuItem("Unsorted");
+  await app.waitFor("label:Collection: Unsorted");
+  await app.press("id:edit-favorite");
+  await app.press("id:edit-save");
+  await app.waitUntil(() => log.patches.length > 0);
+  expect(log.patches[0]).toEqual(["a", { collectionId: null, favorite: true }]);
 });

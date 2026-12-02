@@ -16,15 +16,19 @@ import allIcon from "../assets/icons/all.svg";
 import articleIcon from "../assets/icons/article.svg";
 import audioIcon from "../assets/icons/audio.svg";
 import backIcon from "../assets/icons/back.svg";
+// Settings' tabs and the Add sheet's Paste.
+import bookIcon from "../assets/icons/book.svg";
 import calendarIcon from "../assets/icons/calendar.svg";
 import checkIcon from "../assets/icons/check.svg";
 import chevronIcon from "../assets/icons/chevron.svg";
 import chevronDownIcon from "../assets/icons/chevron-down.svg";
+import clipboardIcon from "../assets/icons/clipboard.svg";
 import clockIcon from "../assets/icons/clock.svg";
 import closeIcon from "../assets/icons/close.svg";
 import collapseIcon from "../assets/icons/collapse.svg";
 import compassIcon from "../assets/icons/compass.svg";
 import documentIcon from "../assets/icons/document.svg";
+import downloadIcon from "../assets/icons/download.svg";
 import expandIcon from "../assets/icons/expand.svg";
 import filterIcon from "../assets/icons/filter.svg";
 import folderIcon from "../assets/icons/folder.svg";
@@ -49,6 +53,7 @@ import refreshIcon from "../assets/icons/refresh.svg";
 import restoreIcon from "../assets/icons/restore.svg";
 import returnIcon from "../assets/icons/return.svg";
 import searchIcon from "../assets/icons/search.svg";
+import serverIcon from "../assets/icons/server.svg";
 import settingsIcon from "../assets/icons/settings.svg";
 import shareIcon from "../assets/icons/share.svg";
 import slidersIcon from "../assets/icons/sliders.svg";
@@ -126,6 +131,10 @@ export const icons = {
   star: starIcon,
   starFill: starFillIcon,
   trash: trashIcon,
+  book: bookIcon,
+  clipboard: clipboardIcon,
+  download: downloadIcon,
+  server: serverIcon,
 };
 export type IconName = keyof typeof icons;
 
@@ -187,9 +196,10 @@ export function IconButton(props: {
 }
 
 /**
- * The app's text buttons: `primary` (ink filled: Save, Connect), `secondary`
- * (a capsule on the glass of Settings' groups), `destructive` (that capsule,
- * its title red) and `cancel` (text only).
+ * The app's text buttons: `primary` (filled with the stamp: Save, Create,
+ * Connect), `secondary` (a capsule on the glass of Settings' groups),
+ * `destructive` (that capsule, its title red) and `cancel` (a quiet grey
+ * pill beside a primary). `compact`: the Mac's dialogs' smaller buttons.
  */
 export function ActionButton(props: {
   label: string;
@@ -198,19 +208,21 @@ export function ActionButton(props: {
   /** Its action runs: screen readers say so, and it shows dimmed. */
   busy?: boolean;
   disabled?: boolean;
+  compact?: boolean;
   testID?: string;
   ref?: (r: ViewRef) => void;
 }) {
   const variant = () => props.variant ?? "primary";
+  const pad = () => (props.compact ? "px-4 py-[3px]" : "px-5 py-2.5");
   const box = () => {
     switch (variant()) {
       case "primary":
-        return "rounded-full bg-ink px-5 py-2.5 active:opacity-70";
+        return `rounded-full bg-stamp ${pad()} active:opacity-70`;
       case "secondary":
       case "destructive":
         return "rounded-full border border-group-edge bg-control px-4 py-2 active:opacity-60";
       default:
-        return "rounded-full px-4 py-2.5 active:opacity-60";
+        return `rounded-full bg-field ${pad()} active:opacity-60`;
     }
   };
   return (
@@ -226,15 +238,14 @@ export function ActionButton(props: {
       <Text
         class={
           variant() === "primary"
-            ? "text-paper"
-            : variant() === "secondary"
-              ? "text-ink"
-              : variant() === "destructive"
-                ? "text-stamp"
-                : "text-ink-soft"
+            ? "text-on-fill"
+            : variant() === "destructive"
+              ? "text-stamp"
+              : "text-ink"
         }
         style={{
-          fontSize: variant() === "secondary" || variant() === "destructive" ? 13.5 : 14.5,
+          fontSize:
+            props.compact || variant() === "secondary" || variant() === "destructive" ? 13.5 : 14.5,
           fontWeight: variant() === "primary" ? "600" : "500",
         }}
       >
