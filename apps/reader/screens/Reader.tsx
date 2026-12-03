@@ -1217,7 +1217,8 @@ export function Reader(props: {
             article's foot. */}
         <View
           class="absolute right-0 left-0 flex-row items-center justify-between px-6"
-          style={{ bottom: Math.max(safeArea().bottom, 12) + 6, pointerEvents: "box-none" }}
+          // 35 points over the edge on a 34-point inset, as the design has it.
+          style={{ bottom: Math.max(safeArea().bottom + 1, 18), pointerEvents: "box-none" }}
         >
           {/* iOS 26: the text fades out under the buttons, as under any bar. */}
           {nativeScrollEdges && <ScrollEdge edge="bottom" />}

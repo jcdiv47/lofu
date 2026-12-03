@@ -3,6 +3,7 @@ import {
   Keyboard,
   keyboardFrame,
   pixelRatio,
+  platform,
   Scroll,
   type Signal,
   safeArea,
@@ -94,9 +95,16 @@ export function Home(props: {
   });
   const query = signal("");
   const top = () => safeArea().top;
-  // The search field rides up with the keyboard.
+  // The search field rides up with the keyboard. Without it, on iOS the field
+  // sits in the home indicator's inset, as iOS 26's own bars do: 28 points
+  // over the edge on a 34-point inset, as the design has it. Android's inset
+  // holds its navigation bar, so there the field stays clear of it.
   const bottom = () =>
-    keyboardFrame().height > 0 ? keyboardFrame().height + 10 : Math.max(safeArea().bottom, 12) + 4;
+    keyboardFrame().height > 0
+      ? keyboardFrame().height + 10
+      : platform.os === "ios"
+        ? Math.max(safeArea().bottom - 6, 16)
+        : Math.max(safeArea().bottom, 12) + 4;
   const needle = () => query().trim().toLocaleLowerCase();
   const searching = () => needle().length > 0;
   effect(() => {
@@ -474,8 +482,8 @@ export function Home(props: {
       {/* The bottom scroll edge: the rows blur out under the glass. */}
       <BottomEdge height={bottom() + 48 + 24} />
       <View
-        class="absolute right-0 left-0 flex-row items-center gap-3 px-4"
-        style={{ bottom: bottom(), pointerEvents: "box-none" }}
+        class="absolute right-0 left-0 flex-row items-center gap-3"
+        style={{ bottom: bottom(), paddingHorizontal: 26, pointerEvents: "box-none" }}
       >
         {nativeScrollEdges && <ScrollEdge edge="bottom" />}
         <View class="flex-1">
