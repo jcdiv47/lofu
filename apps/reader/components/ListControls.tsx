@@ -14,6 +14,7 @@ import {
   toggled,
   togglesFor,
   typeChoices,
+  without,
 } from "../lib/filters";
 import { look } from "../lib/look";
 import {
@@ -472,7 +473,8 @@ const typeIcons: Record<BookmarkType, IconName> = {
 
 /**
  * *Filter* as the system's menu (the Mac's toolbar): the toggles and the kind
- * of page, each with how many it leaves, checked when on, then *Clear Filter*.
+ * of page, each with how many it leaves, checked when on, the tags and date
+ * the search box put in the filter, then *Clear Filter*.
  */
 export function filterMenu(o: ListMenuOptions): NativeItems {
   const s = o.source;
@@ -501,6 +503,17 @@ export function filterMenu(o: ListMenuOptions): NativeItems {
             icon: icons[typeIcons[t.value]],
             checked: f.type === t.value,
             onSelect: () => o.setFilter({ ...f, type: t.value }),
+          })),
+        ]
+      : []),
+    // Tags and a date come from the search box: on, so checked, and a click drops them.
+    ...(f.tags.length || f.created
+      ? [
+          { type: "separator" as const },
+          ...filterParts({ ...NO_FILTER, tags: f.tags, created: f.created }).map((p) => ({
+            label: p.label,
+            checked: true,
+            onSelect: () => o.setFilter(without(f, p.key)),
           })),
         ]
       : []),

@@ -54,6 +54,7 @@ import { SwipeRow, swipeable } from "../components/SwipeRow";
 import {
   BottomEdge,
   focusRing,
+  GlassTint,
   Icon,
   IconButton,
   RoundGlassButton,
@@ -71,7 +72,7 @@ import {
   searchTerms,
   without,
 } from "../lib/filters";
-import { look } from "../lib/look";
+import { glass, look } from "../lib/look";
 import {
   coverSize,
   prefs,
@@ -277,6 +278,8 @@ export function Library(props: {
     onSource: props.onSource,
     focusField: () => focusField(),
     nativeField: native,
+    filter: () => filter(),
+    setFilter: (f) => filter.set(f),
   });
   const query = box.query;
   const pull = pullRefresh(() => sync());
@@ -739,6 +742,9 @@ export function Library(props: {
         <SearchField
           value={query}
           onChange={(v) => box.onChange(v)}
+          onSubmit={() => box.commit()}
+          onFocus={() => box.onFocus()}
+          onBlur={() => box.onBlur()}
           placeholder={props.source.kind === "trash" ? "Search the Trash" : "Search"}
           height={SEARCH_H}
         />
@@ -756,6 +762,67 @@ export function Library(props: {
         />
       </If>
     </View>
+  );
+
+  /**
+   * Phones: while the search field has the keyboard, the filter's toggles as
+   * a row of pills over it, as iOS's search tokens: kinds of page, favorites,
+   * highlights, notes, untagged, this year and the most used tags, filled
+   * while on. The filter's chips over the list say what's on after.
+   */
+  const PILL_H = 34;
+  const filterPills = () => (
+    <If when={box.pills().length > 0}>
+      <View
+        class="absolute right-0 left-0"
+        style={{ bottom: searchBottom() + SEARCH_H + 10, height: PILL_H }}
+        testID="filter-pills"
+      >
+        <Scroll
+          horizontal
+          scrollbar={false}
+          keyboardShouldPersistTaps="always"
+          contentClass="flex-row items-center gap-2"
+          contentStyle={{ paddingLeft: 26 + insets().left, paddingRight: 26 + insets().right }}
+        >
+          <Each of={box.pills()} key={(r) => r.key}>
+            {(r) => (
+              <View
+                role="button"
+                accessibilityLabel={r().label}
+                accessibilityState={{ checked: !!r().checked }}
+                testID={`pill-${r().key}`}
+                onPress={() => box.pick(r())}
+                class={`flex-row items-center gap-1.5 rounded-full px-3.5 active:opacity-60 ${
+                  r().checked ? "bg-stamp" : ""
+                }`}
+                style={{
+                  height: PILL_H,
+                  borderCurve: "continuous",
+                  ...(r().checked ? {} : glass()),
+                }}
+              >
+                <If when={!r().checked}>
+                  <GlassTint />
+                </If>
+                <Icon
+                  name={r().checked ? "check" : r().icon}
+                  size={14}
+                  color={r().checked ? undefined : r().tint}
+                  class={r().checked ? "tint-on-fill" : "tint-ink-soft"}
+                />
+                <Text
+                  class={r().checked ? "text-on-fill" : "text-ink"}
+                  style={{ fontSize: 15, fontWeight: "500" }}
+                >
+                  {r().label}
+                </Text>
+              </View>
+            )}
+          </Each>
+        </Scroll>
+      </View>
+    </If>
   );
 
   // Phones: the list's menu, from the bar's ••• (iOS: the system's; Android: `PanelMenu`).
@@ -1114,6 +1181,7 @@ export function Library(props: {
               {phoneList}
             </View>
             <BottomEdge height={SEARCH_H + searchBottom() + 24} />
+            {filterPills()}
             {phoneSearch()}
             {/* Android: the bar's ••• opens it, as a sheet (iOS has the system's). */}
             <If when={props.menu && !systemMenus}>

@@ -11,8 +11,9 @@ type Indexed = Omit<SuggestSection, "rows"> & {
 
 /**
  * The panel under the search box, as the system's suggestions: sections of
- * rows, each an icon, a name and a count, time or place on the right; the
- * row the arrow keys are on is lit in the selection's blue.
+ * rows, each an icon, a name and a count, time or place on the right, or a
+ * check while a filter row is on; the row the arrow keys are on is lit in
+ * the selection's blue.
  */
 export function SearchSuggestions(props: {
   /** The search field (the web), or its frame in the window (the Mac's toolbar). */
@@ -80,7 +81,10 @@ export function SearchSuggestions(props: {
                       accessibilityLabel={
                         r().row.detail ? `${r().row.label}, ${r().row.detail}` : r().row.label
                       }
-                      accessibilityState={{ selected: r().index === props.active() }}
+                      accessibilityState={{
+                        selected: r().index === props.active(),
+                        ...(r().row.checked === undefined ? {} : { checked: r().row.checked }),
+                      }}
                       testID={`suggest-${r().row.key}`}
                       class={`flex-row items-center gap-2 rounded-md px-2 ${focusRing} ${
                         r().index === props.active() ? "bg-action-info" : "hover:bg-selected"
@@ -115,6 +119,13 @@ export function SearchSuggestions(props: {
                       </If>
                       <If when={r().row.enter}>
                         <Icon name="enter" size={13} class="tint-ink-faint" />
+                      </If>
+                      <If when={r().row.checked}>
+                        <Icon
+                          name="check"
+                          size={13}
+                          class={r().index === props.active() ? "tint-on-fill" : "tint-stamp"}
+                        />
                       </If>
                     </View>
                   )}

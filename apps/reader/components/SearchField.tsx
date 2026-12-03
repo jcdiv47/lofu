@@ -43,6 +43,7 @@ export function SearchField(props: {
         autoFocus={props.autoFocus ?? false}
         onChange={(e) => props.onChange(e.value)}
         onSubmit={(e) => props.onSubmit?.(e.value)}
+        onEditing={(e) => (e.focused ? props.onFocus?.() : props.onBlur?.())}
         style={{ height: props.height ?? 40 }}
       />
     );
