@@ -173,21 +173,23 @@ export const NativeSearchField = nativeComponent<
  */
 export const nativeScrollEdges = nativeControls && platform.os === "ios" && Controls.scrollEdges();
 
-const NativeScrollEdge = nativeComponent<{ edge: "top" | "bottom" }, Record<string, never>>(
-  "lofu.scrollEdge",
-  { props: ["edge"], events: [] },
-);
+const NativeScrollEdge = nativeComponent<
+  { edge: "top" | "bottom"; layout?: string },
+  Record<string, never>
+>("lofu.scrollEdge", { props: ["edge", "layout"], events: [] });
 
 /**
  * Hands the page's scroll view to UIKit for `edge`. For `top`, anywhere in
  * the page: the navigation bar gets the effect. For `bottom`, inside the
  * view that holds the controls floating at the page's foot: the effect is
- * shaped around them. Draws nothing.
+ * shaped around them. `layout` names the page's layout: when it changes,
+ * the page's scroll view is another, and it is handed over. Draws nothing.
  */
-export function ScrollEdge(props: { edge: "top" | "bottom" }) {
+export function ScrollEdge(props: { edge: "top" | "bottom"; layout?: string }) {
   return (
     <NativeScrollEdge
       edge={props.edge}
+      layout={props.layout}
       style={{ position: "absolute", top: 0, left: 0, width: 1, height: 1, pointerEvents: "none" }}
     />
   );

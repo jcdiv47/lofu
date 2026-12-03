@@ -912,9 +912,9 @@ export function Library(props: {
    * already laid out (`viewport="parent"`) left a tile out. Each view is a
    * scroll view of its own (lists laid out in a shared one left rows of
    * differing heights out). A scroll view
-   * made after the page's first is handed to UIKit by `TopEdge`, made again
-   * a frame after the layout (`edgeLayout`), so that it gets the bar's inset
-   * and the large title's tracking (`src/edges.rs`).
+   * made after the page's first is handed to UIKit by `TopEdge`, told of
+   * the layout a frame after it changes (`edgeLayout`), so that it gets the
+   * bar's inset and the large title's tracking (`src/edges.rs`).
    */
   const phoneLayout = computed(() =>
     !measured() ? "" : view() === "moodboard" ? `moodboard:${phoneTileColumns()}` : view(),
@@ -1123,11 +1123,8 @@ export function Library(props: {
               />
             </If>
             <If when={platform.os === "ios"}>
-              {/* Made again with each layout: it hands UIKit the new scroll view. */}
-              {() => {
-                edgeLayout();
-                return <TopEdge largeTitle />;
-              }}
+              {/* It hands UIKit the new scroll view as the layout changes. */}
+              <TopEdge largeTitle layout={edgeLayout()} />
             </If>
           </>
         }

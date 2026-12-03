@@ -415,11 +415,13 @@ export function BottomEdge(props: { height: number }) {
 export function TopEdge(props: {
   /** The page has a large title: blur only under the bar, not over the title. */
   largeTitle?: boolean;
+  /** The page's layout: when it changes, its scroll view is another (`ScrollEdge`). */
+  layout?: string;
 }) {
   // A transparent header leaves the page's inset at the status bar: add the
   // bar's own height (54 points on iOS 26) and room for the fade.
   // iOS 26: the system's own edge, under the navigation bar.
-  if (nativeScrollEdges) return <ScrollEdge edge="top" />;
+  if (nativeScrollEdges) return <ScrollEdge edge="top" layout={props.layout} />;
   const insets = safeAreaInsets();
   return (
     <View
