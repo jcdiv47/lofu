@@ -162,6 +162,9 @@ mod mac {
         /// The toolbar items made for them, by identifier.
         static MADE: RefCell<HashMap<String, Retained<AnyObject>>> = RefCell::new(HashMap::new());
         /// The toolbar and its delegate (which the toolbar holds weakly).
+        /// The window the toolbar went on: it stays there while that window
+        /// is shown, though another (Settings) is the main one now.
+        static HOST: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
         static TOOLBAR: RefCell<Option<(Retained<AnyObject>, Retained<Delegate>)>> =
             const { RefCell::new(None) };
         /// Each `space` item's width constraint.
@@ -486,9 +489,18 @@ mod mac {
         }
     }
 
-    /// The app's window: the main one, else the key one, else the first.
+    /// The app's window: the one the toolbar is on while it's shown, else
+    /// the main one, else the key one, else the first on screen.
     unsafe fn window() -> Option<Retained<AnyObject>> {
         unsafe {
+            let host = HOST.with(|h| h.borrow().clone()).filter(|w| {
+                let shown: bool = msg_send![&**w, isVisible];
+                let docked: bool = msg_send![&**w, isMiniaturized];
+                shown || docked
+            });
+            if host.is_some() {
+                return host;
+            }
             let app: Retained<AnyObject> = msg_send![class!(NSApplication), sharedApplication];
             let main: Option<Retained<AnyObject>> = msg_send![&*app, mainWindow];
             if main.is_some() {
@@ -498,8 +510,15 @@ mod mac {
             if key.is_some() {
                 return key;
             }
+            // Started in the background (no main or key window yet), the
+            // app's window is the first one on screen: AppKit lists hidden
+            // helper windows too.
             let windows: Retained<NSArray<AnyObject>> = msg_send![&*app, windows];
-            windows.iter().next()
+            let visible = windows.iter().find(|w| {
+                let shown: bool = msg_send![&**w, isVisible];
+                shown
+            });
+            visible.or_else(|| windows.iter().next())
         }
     }
 
@@ -890,6 +909,7 @@ mod mac {
     unsafe fn apply(items: Vec<Item>) {
         unsafe {
             let Some(window) = window() else { return };
+            HOST.with(|h| *h.borrow_mut() = Some(window.clone()));
             let before: Vec<String> =
                 ITEMS.with(|i| i.borrow().iter().map(Item::identifier).collect());
             let after: Vec<String> = items.iter().map(Item::identifier).collect();

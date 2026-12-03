@@ -1540,7 +1540,7 @@ test("desktop: the search box suggests conditions, their values, and recent sear
 
   // A word searches as it's typed, and names collections and tags.
   await app.clear("id:search");
-  await app.waitFor("text:All bookmarks");
+  await app.waitFor("text:3 bookmarks");
   await app.type("id:search", "home");
   await app.waitFor("id:suggest-submit");
   expect(app.texts()).toContain('Search "home"');
@@ -1553,7 +1553,7 @@ test("desktop: the search box suggests conditions, their values, and recent sear
   expect(searches.filter((q) => q === "home")).toEqual(["home"]);
   // A condition being typed waits for its value; a space applies it.
   await app.clear("id:search");
-  await app.waitFor("text:All bookmarks");
+  await app.waitFor("text:3 bookmarks");
   const before = searches.length;
   await app.type("id:search", "#ru");
   await app.waitFor("id:suggest-tag:rust");
@@ -1563,7 +1563,7 @@ test("desktop: the search box suggests conditions, their values, and recent sear
   await app.waitFor("text:1 found");
   expect(searches.at(-1)).toBe("#rust");
   await app.clear("id:search");
-  await app.waitFor("text:All bookmarks");
+  await app.waitFor("text:3 bookmarks");
   await app.type("id:search", "home");
   // The results redraw the panel: wait for them before picking a row.
   await app.waitFor("text:0 found");

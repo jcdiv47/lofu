@@ -103,7 +103,7 @@ import {
   protectMath,
   typesetMath,
 } from "../lib/math";
-import { timeFormat } from "../lib/prefs";
+import { displayTitle, timeFormat } from "../lib/prefs";
 import {
   collectionName,
   bookmark as current,
@@ -1317,7 +1317,7 @@ export function Reader(props: {
               class="truncate text-ink"
               style={{ fontSize: 13, lineHeight: 16, fontWeight: "600" }}
             >
-              {b().title || site()}
+              {displayTitle(b())}
             </Text>
             <Text
               testID="reader-site"

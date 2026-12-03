@@ -568,7 +568,7 @@ export function BookmarkListRow(props: ItemProps & { coverLeft?: boolean }) {
   const thumb = () => (
     <If when={on("cover")}>
       <View
-        class="overflow-hidden bg-paper-deep"
+        class={`items-center justify-center overflow-hidden ${b().coverUrl && thumbFailed() !== b().coverUrl ? "bg-paper-deep" : "bg-card"}`}
         style={{
           width: 96,
           height: 64,
@@ -576,7 +576,18 @@ export function BookmarkListRow(props: ItemProps & { coverLeft?: boolean }) {
           borderCurve: "continuous",
         }}
       >
-        <If when={b().coverUrl && thumbFailed() !== b().coverUrl}>
+        <If
+          when={b().coverUrl && thumbFailed() !== b().coverUrl}
+          else={
+            // No cover: the site's initial on a card, as the phone's rows have it.
+            <Text
+              class="text-stamp"
+              style={{ fontFamily: fonts.serif, fontSize: 26, lineHeight: 32, fontWeight: "600" }}
+            >
+              {(b().domain.replace(/^www\./, "")[0] ?? "?").toUpperCase()}
+            </Text>
+          }
+        >
           <Image
             src={b().coverUrl ?? ""}
             onError={() => thumbFailed.set(b().coverUrl)}

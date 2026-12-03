@@ -643,7 +643,7 @@ export function Library(props: {
             class="truncate text-ink"
             style={{ fontSize: 13, lineHeight: 16, fontWeight: "600" }}
           >
-            {sourceTitle(props.source)}
+            {props.source.kind === "all" ? "All Bookmarks" : sourceTitle(props.source)}
           </Text>
           <Text
             testID="library-count"

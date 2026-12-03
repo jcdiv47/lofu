@@ -341,9 +341,27 @@ export function SettingsPanes(props: {
   onReconnect: () => void;
   /** It's in a dialog (not a window of its own): Done closes it. */
   onDone?: () => void;
+  /**
+   * A window of its own whose title bar the app draws: the title, over the
+   * tabs, on one band of paper with them (as the design's Settings window).
+   */
+  title?: () => string;
 }) {
   return (
     <View class="bg-paper">
+      <If when={props.title}>
+        {(title) => (
+          <View
+            desktop={{ windowDrag: true }}
+            class="items-center justify-center"
+            style={{ height: 28 }}
+          >
+            <Text class="text-ink-soft" style={{ fontSize: 13, fontWeight: "600" }}>
+              {title()()}
+            </Text>
+          </View>
+        )}
+      </If>
       <View
         desktop={{ windowDrag: true }}
         class="flex-row justify-center gap-1 border-b border-rule-soft px-4 pt-1 pb-2"

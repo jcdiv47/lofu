@@ -462,8 +462,9 @@ function SettingsHost(props: {
   onClose: () => void;
   onReconnect: () => void;
 }) {
-  const panes = (onDone?: () => void) => (
+  const panes = (onDone?: () => void, title?: () => string) => (
     <SettingsPanes
+      title={title}
       tab={props.tab}
       onTab={(t) => props.tab.set(t)}
       onReconnect={props.onReconnect}
@@ -479,6 +480,8 @@ function SettingsHost(props: {
           if (!e.open) props.onClose();
         }}
         title={tabTitle(props.tab())}
+        // The app draws the title over its tabs, on the same paper.
+        titleBar={{ style: "hidden", height: 28 }}
         kind="normal"
         defaultSize={{ width: 560, height: 460 }}
         defaultPosition="center"
@@ -488,7 +491,7 @@ function SettingsHost(props: {
         sizeToContent="height"
         closeOnEscape
       >
-        {panes()}
+        {panes(undefined, () => tabTitle(props.tab()))}
       </Window>
     );
   return (
