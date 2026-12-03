@@ -71,6 +71,12 @@ export const toolbarBlocked = signal(false);
 /** Where the content beside the sidebar starts, from the window's left edge (the desktop layout sets it). */
 export const contentLeft = signal(0);
 
+/**
+ * Items the desktop layout puts before every page's own (Show Sidebar, while
+ * the sidebar is hidden): they stay as one page gives way to another.
+ */
+export const toolbarLead = signal<ToolbarItem[]>([]);
+
 /** The pages that asked for the toolbar, the newest last: its items are the ones shown. */
 const askers: object[] = [];
 /** Bumped when `askers` changes, so the pages' effects look again. */
@@ -121,7 +127,9 @@ async function listen() {
   }
 }
 
-function show(items: ToolbarItem[]) {
+function show(own: ToolbarItem[]) {
+  // A page's items come after the layout's; with no page, the toolbar is empty.
+  const items = own.length ? [...toolbarLead(), ...own] : own;
   handlers = new Map(items.flatMap((i) => ("id" in i ? [[i.id, i] as const] : [])));
   // The handlers stay here; the toolbar gets what it draws.
   const drawn = items.map((i) => {

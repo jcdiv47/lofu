@@ -54,7 +54,7 @@ import {
   updateBookmark,
 } from "./lib/store";
 import { SWIPE_STACK, useSwipeBack } from "./lib/swipe";
-import { contentLeft, toolbarBlocked } from "./lib/toolbar";
+import { contentLeft, nativeToolbar, toolbarBlocked, toolbarLead } from "./lib/toolbar";
 import { Browser } from "./screens/Browser";
 import { Home } from "./screens/Home";
 import { Library } from "./screens/Library";
@@ -103,6 +103,13 @@ const SIDEBAR = 240;
 const INSET = 8;
 /** The window toolbar's height (the hidden title bar takes it from the toolbar). */
 const TOOLBAR = 52;
+/**
+ * Show Sidebar, drawn by the app (no window toolbar): as big as the pages'
+ * Back, centred on their bars' row (`TOOLBAR` tall, below 8 of padding).
+ */
+const SHOW_SIZE = 40;
+const SHOW_LEFT = 12;
+const SHOW_TOP = 8 + (TOOLBAR - SHOW_SIZE) / 2;
 
 /**
  * The tallest a centred dialog may be. The Mac's toolbar is drawn in the title
@@ -247,10 +254,39 @@ function Desktop(props: { onReconnect: () => void }) {
   cleanup(() => setEditor(null));
   /** View › Hide Sidebar (⌘B) folds it away, kept on the device. */
   const sidebarShown = () => !prefs().sidebarHidden;
-  /** With the sidebar hidden, the pages keep clear of the traffic lights. */
-  const toolbarInset = () => (sidebarShown() ? 0 : titleBar().left);
+  const showSidebar = () => setPrefs({ sidebarHidden: false });
+  /**
+   * With the sidebar hidden, Show Sidebar takes its place at the top left,
+   * past the traffic lights: the window toolbar's first item on the Mac,
+   * elsewhere a button over the pages' bars. Where it ends, from the window's
+   * left edge (the Mac's toolbar says, once it has laid it out).
+   */
+  const toggleEnd = signal<number | null>(null);
+  const hiddenLeft = () =>
+    toggleEnd() ?? titleBar().left + (nativeToolbar ? 8 : SHOW_LEFT) + SHOW_SIZE;
+  /** With the sidebar hidden, the pages keep clear of the traffic lights and Show Sidebar. */
+  const toolbarInset = () => (sidebarShown() ? 0 : hiddenLeft());
   // The window toolbar's leading items line up with the content (`lib/toolbar.ts`).
-  effect(() => contentLeft.set(sidebarShown() ? SIDEBAR + INSET : titleBar().left));
+  effect(() => contentLeft.set(sidebarShown() ? SIDEBAR + INSET : hiddenLeft()));
+  if (nativeToolbar) {
+    effect(() =>
+      toolbarLead.set(
+        sidebarShown()
+          ? []
+          : [
+              {
+                kind: "button",
+                id: "show-sidebar",
+                symbol: "sidebar.left",
+                label: "Show Sidebar",
+                onPress: showSidebar,
+              },
+              { kind: "mark", id: "sidebar-end", onPlace: (_right, left) => toggleEnd.set(left) },
+            ],
+      ),
+    );
+    cleanup(() => toolbarLead.set([]));
+  }
   // The window toolbar can't be covered by a dialog: it waits while one is open.
   // Settings is a window of its own on the Mac: the library's toolbar stays.
   effect(() =>
@@ -381,6 +417,20 @@ function Desktop(props: { onReconnect: () => void }) {
             );
           }}
         </NavStack>
+        {/* Without the Mac's window toolbar, Show Sidebar floats over the pages' bars. */}
+        <If when={!sidebarShown() && !nativeToolbar}>
+          <View class="absolute" style={{ top: SHOW_TOP, left: titleBar().left + SHOW_LEFT }}>
+            <RoundGlassButton
+              name="sidebar"
+              label="Show Sidebar"
+              testID="sidebar-show"
+              diameter={SHOW_SIZE}
+              size={16}
+              color={look().inkSoft}
+              onPress={showSidebar}
+            />
+          </View>
+        </If>
       </View>
       <SettingsHost
         open={settingsOpen()}
