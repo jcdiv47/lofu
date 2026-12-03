@@ -975,6 +975,32 @@ test("desktop: a bookmark's title, tags and note are edited, and the note shows 
   await app.waitFor("text:Some text to read here.");
 });
 
+test("desktop: a note saved from the open reader shows in it at once", async () => {
+  const log = { patches: [] as [string, unknown][], deletes: [] as string[] };
+  const app = await open("./App.tsx", {
+    ...desktop,
+    network: {
+      ...editable(log),
+      ...readable,
+      [`PATCH ${S}/v1/bookmarks/a`]: (r) => {
+        const patch = JSON.parse(r.body ?? "{}");
+        log.patches.push(["a", patch]);
+        return { body: { ...library.bookmarks[0], ...patch } };
+      },
+    },
+  });
+  await app.press("text:Article a");
+  await app.waitFor("text:Some text to read here.");
+  await app.press("label:Edit title, tags and note");
+  await app.waitFor("id:edit-note");
+  await app.type("id:edit-note", "Read the second half.");
+  await app.press("id:edit-save");
+  await app.waitUntil(() => log.patches.length > 0);
+  // Still in the reader: the note is laid out above the text, no reopening.
+  await app.waitFor("text:Read the second half.");
+  expect(app.shows("text:Some text to read here.")).toBe(true);
+});
+
 test("desktop: tags are chips, suggested from the tags in use as they're typed", async () => {
   const log = { patches: [] as [string, unknown][], deletes: [] as string[] };
   const app = await open("./App.tsx", {

@@ -288,15 +288,13 @@ export function compactCells(doc: RichNodeJSON): RichNodeJSON {
 
 /**
  * Marks the blocks the reader adds around the article's title (`lofu`:
- * `"kicker"`, `"meta"`, `"note"`), which its classes style apart, and the
+ * `"kicker"`, `"meta"`, `"note"`, `"noteEnd"`), which its classes style apart, and the
  * bookmark's tags in the meta line (`tagInk`).
  */
 const headExtensions = [
   defineExtension({
     name: "lofuHead",
-    addGlobalAttributes: () => [
-      { types: ["paragraph", "blockquote"], attributes: { lofu: { default: null } } },
-    ],
+    addGlobalAttributes: () => [{ types: ["paragraph"], attributes: { lofu: { default: null } } }],
   }),
   defineExtension({ name: "tagInk", mark: {} }),
 ];
@@ -352,18 +350,20 @@ export function withHead(
   }
   const note = head.note?.trim();
   if (note) {
-    const paragraphs = note.split(/\n\s*\n/).map((para) => ({
-      type: "paragraph",
-      attrs: { textAlign: "justify" },
-      content: para
-        .split("\n")
-        .flatMap((line, k) => [...(k ? [{ type: "hardBreak" }] : []), ...textRuns(line)]),
-    }));
-    after.push({
-      type: "blockquote",
-      attrs: { lofu: "note" },
-      content: paragraphs as RichNodeJSON[],
-    } as RichNodeJSON);
+    // Its paragraphs, the last closing the head with a rule.
+    const paragraphs = note.split(/\n\s*\n/);
+    after.push(
+      ...paragraphs.map(
+        (para, i) =>
+          ({
+            type: "paragraph",
+            attrs: { lofu: i === paragraphs.length - 1 ? "noteEnd" : "note" },
+            content: para
+              .split("\n")
+              .flatMap((line, k) => [...(k ? [{ type: "hardBreak" }] : []), ...textRuns(line)]),
+          }) as RichNodeJSON,
+      ),
+    );
   }
   if (!before.length && !after.length) return { doc, added: [] };
   const at = titled ? 1 : 0;
@@ -476,6 +476,8 @@ export function Reader(props: {
     props.wide ? TOOLBAR + 36 : platform.os === "ios" ? safeArea().top + 54 + 20 : 24;
   /** The least room beside the text. */
   const minPad = props.wide ? 40 : 20;
+  /** The bookmark's note: between the meta line and the article's text. */
+  const noteType = props.wide ? "text-[15px] leading-[23px]" : "text-[15px] leading-[22px]";
   /** The room left of the text, from the view's edge (the content box is
    * centred by its margins, `classes.content`). */
   const sidePad = () => Math.max(minPad, Math.round((width() - MEASURE) / 2));
@@ -770,8 +772,9 @@ export function Reader(props: {
   effect(() => {
     const key = headKey(head());
     if (key === shownHead || !last) return;
-    // With the highlights as they are now, not as the article came.
-    untracked(() => last && show({ ...last, highlights: all() }));
+    // With the highlights as they are now, not as the article came; in the
+    // editor shown (the view keeps the session it first had).
+    untracked(() => last && show({ ...last, highlights: all() }, true));
   });
 
   /** Keeps the device's copy in step with the highlights shown. */
@@ -1174,18 +1177,17 @@ export function Reader(props: {
                 "paragraph[textAlign=center]": "text-center text-[18px] leading-[30px] mb-5",
                 // Formulas in text lowered to the baseline (depthTitle).
                 ...depthClasses,
-                // The bookmark's note (withHead).
-                "paragraph[textAlign=justify]": props.wide
-                  ? "text-[17px] leading-[27px] mb-0 text-ink-soft"
-                  : "text-[16px] leading-[25px] mb-0 text-ink-soft",
                 // The article's head (withHead): the site over the title,
-                // what it is under it, the note in a rule of the accent.
+                // what it is under it, then the bookmark's note in the
+                // head's own face (it's about the page, not of it), a
+                // hairline closing the head off from the article.
                 "paragraph[lofu=kicker]":
                   "font-[system-ui] text-[12px] leading-[16px] tracking-wide font-medium text-stamp mb-1.5",
                 "paragraph[lofu=meta]": `font-[system-ui] text-[13px] leading-[18px] text-ink-faint ${
                   props.wide ? "mb-5" : "mb-6"
                 }`,
-                "blockquote[lofu=note]": "pl-4 py-1 border-l-2 border-stamp mb-7",
+                "paragraph[lofu=note]": `font-[system-ui] text-ink-soft mb-3 ${noteType}`,
+                "paragraph[lofu=noteEnd]": `font-[system-ui] text-ink-soft pb-6 mb-7 border-b border-rule ${noteType}`,
               },
               marks: {
                 code: `font-mono text-[15px] rounded-sm bg-selected`,
