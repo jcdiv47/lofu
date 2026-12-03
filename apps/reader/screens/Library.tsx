@@ -707,12 +707,16 @@ export function Library(props: {
   // and rides up with the keyboard. The keyboard's height already covers the
   // home-indicator inset, and this view runs to the screen's bottom edge, so
   // nothing is subtracted (that put the field on the keyboard's top edge).
-  // Without the keyboard it sits in the home indicator's inset, as iOS 26's
-  // own bars do: 28 points over the edge on a 34-point inset, as the design.
+  // Without the keyboard, on iOS it sits in the home indicator's inset, as
+  // iOS 26's own bars do: 28 points over the edge on a 34-point inset, as the
+  // design. Android's inset holds its navigation bar, so there it stays clear.
   const insets = safeAreaInsets();
   const searchBottom = () => {
     const kb = keyboardFrame().height;
-    return kb > 0 ? kb + 10 : Math.max(insets().bottom - 6, 16);
+    if (kb > 0) return kb + 10;
+    return platform.os === "ios"
+      ? Math.max(insets().bottom - 6, 16)
+      : Math.max(insets().bottom, 12) + 4;
   };
   const phoneSearch = () => (
     <View
