@@ -295,7 +295,7 @@ export function Library(props: {
       { kind: "flex" },
       { kind: "mark", id: "items", onPlace: (right) => toolbarItems.set(right) },
       // What shapes the list: view, sort and filter, each a capsule of its
-      // own with a chevron, as the system's menus in a toolbar. Their symbols
+      // own, its symbol alone (no chevron: the menu opens on a click). Their symbols
       // stay put, and the choice shows in its menu, checked (a sort's own
       // symbol read as something else, By date's clock as history); the
       // view's is the view's, as Finder's.
@@ -304,7 +304,6 @@ export function Library(props: {
         id: "view",
         symbol: currentView(props.source).symbol,
         label: `View: ${currentView(props.source).label}`,
-        menu: true,
         onPress: (at) => void Menu.popup(viewMenu(props.source), at.x >= 0 ? at : undefined),
       },
       { kind: "gap" },
@@ -317,7 +316,6 @@ export function Library(props: {
         symbol: "arrow.up.arrow.down",
         label: searching() ? "Sort by: By relevance" : `Sort by: ${sortLabel(props.source)}`,
         disabled: searching(),
-        menu: true,
         onPress: (at) => void Menu.popup(sortMenu(props.source), at.x >= 0 ? at : undefined),
       },
       { kind: "gap" },
@@ -329,7 +327,6 @@ export function Library(props: {
           ? "line.3.horizontal.decrease.circle.fill"
           : "line.3.horizontal.decrease.circle",
         label: `Filter: ${filterSummary(filter())}`,
-        menu: true,
         onPress: (at) => void Menu.popup(filterMenu(menuOptions()), at.x >= 0 ? at : undefined),
       },
       { kind: "gap" },
