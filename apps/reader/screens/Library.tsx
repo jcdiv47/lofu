@@ -707,19 +707,21 @@ export function Library(props: {
   // and rides up with the keyboard. The keyboard's height already covers the
   // home-indicator inset, and this view runs to the screen's bottom edge, so
   // nothing is subtracted (that put the field on the keyboard's top edge).
+  // Without the keyboard it sits in the home indicator's inset, as iOS 26's
+  // own bars do: 28 points over the edge on a 34-point inset, as the design.
   const insets = safeAreaInsets();
   const searchBottom = () => {
     const kb = keyboardFrame().height;
-    return kb > 0 ? kb + 10 : Math.max(insets().bottom, 12) + 4;
+    return kb > 0 ? kb + 10 : Math.max(insets().bottom - 6, 16);
   };
   const phoneSearch = () => (
     <View
-      class="absolute right-0 left-0 flex-row items-center gap-2"
+      class="absolute right-0 left-0 flex-row items-center gap-3"
       style={{
         bottom: searchBottom(),
         // Clear of the Dynamic Island and the corners in landscape.
-        paddingLeft: 16 + insets().left,
-        paddingRight: 16 + insets().right,
+        paddingLeft: 26 + insets().left,
+        paddingRight: 26 + insets().right,
         pointerEvents: "box-none",
       }}
     >

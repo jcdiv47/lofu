@@ -401,7 +401,8 @@ export function Browser(props: {
             forward, then reload and the browser in the accent. */}
         <View
           class="absolute right-0 left-0 flex-row items-center justify-between px-6"
-          style={{ bottom: Math.max(insets().bottom, 12) + 4, pointerEvents: "box-none" }}
+          // 35 points over the edge on a 34-point inset, as the design has it.
+          style={{ bottom: Math.max(insets().bottom + 1, 16), pointerEvents: "box-none" }}
         >
           {nativeScrollEdges && <ScrollEdge edge="bottom" />}
           <RoundGlassButton
