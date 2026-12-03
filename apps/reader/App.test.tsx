@@ -233,9 +233,12 @@ test("desktop: ⌘B hides the sidebar and shows it again", async () => {
   expect(app.shows("text:Article a")).toBe(true);
   await app.keyboard.press("mod+b");
   await app.waitFor("id:sidebar-toggle");
-  // The toggle hides it too.
+  // The toggle hides it too, and Show Sidebar takes its place.
   await app.press("id:sidebar-toggle");
   await app.waitUntil(() => !app.shows("id:sidebar-toggle"));
+  await app.press("id:sidebar-show");
+  await app.waitFor("id:sidebar-toggle");
+  expect(app.shows("id:sidebar-show")).toBe(false);
 });
 
 test("desktop: sections fold away, and collections are put in order by dragging", async () => {

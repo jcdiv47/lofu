@@ -839,8 +839,9 @@ export function Reader(props: {
       lostSheet.set(true);
       return;
     }
-    // Its right edge a little past the pill's, kept in the page.
-    const x = at && at.x >= 0 ? at.x - contentLeft() : width() - 160;
+    // Its right edge a little past the pill's, kept in the page. The page
+    // starts at `contentLeft`, less `toolbarInset` (the window's edge, the sidebar hidden).
+    const x = at && at.x >= 0 ? at.x - contentLeft() + (props.toolbarInset ?? 0) : width() - 160;
     const right = Math.max(12, Math.min(width() - 352, width() - x - 150));
     lostAt.set({ right, top: TOOLBAR + 4 });
   };
