@@ -179,6 +179,19 @@ export async function saveSettings(s: Settings): Promise<void> {
 }
 
 /**
+ * Forgets the server and token (Sign Out): the Keychain's or Keystore's
+ * copy, the stored one and the share extension's.
+ */
+export async function clearSettings(): Promise<void> {
+  if (platform.os === "android") await writeAndroidToken("").catch(() => {});
+  else if (keychain) Secrets.set("token", "");
+  await Storage.removeItem("token");
+  await Storage.removeItem("server");
+  current = { server: "", token: "" };
+  shareLogin(current);
+}
+
+/**
  * Hands the server and token to the iOS share extension (`share/`), which
  * saves with them from other apps' share sheets. A no-op where there's no
  * extension: other platforms, and builds without it.

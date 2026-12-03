@@ -50,11 +50,13 @@ const decodeEntities = (s: string) => s.replace(/&(amp|lt|gt|quot|#39);/g, (_, e
 
 /**
  * Excerpts saved before the server cleaned them can hold Markdown links and
- * escapes (`[\[email protected\]](…)`); show their text.
+ * escapes (`[\[email protected\]](…)`) and footnote markers (`frequently[^1]`);
+ * show their text.
  */
 export function plainExcerpt(s: string | null): string | null {
   if (!s) return s;
   return s
+    .replace(/\[\^[^\]\s]+\]:?/g, "")
     .replace(/!\[(?:\\.|[^\]\\])*]\([^)]*\)/g, " ")
     .replace(/\[((?:\\.|[^\]\\])*)]\([^)]*\)/g, "$1")
     .replace(/\\([\\`*_{}[\]()#+\-.!|<>])/g, "$1")

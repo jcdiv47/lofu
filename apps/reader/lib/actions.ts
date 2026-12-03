@@ -179,6 +179,8 @@ export type MenuEntry =
       destructive?: boolean;
       /** Drawn with a checkmark. */
       checked?: boolean;
+      /** Shown dimmed: it can't be chosen now. */
+      disabled?: boolean;
     }
   | {
       title: string;
@@ -430,15 +432,21 @@ export const nativeMenus = platform.os !== "web";
  * a row of tiles at the top, then its link, the bookmark itself and Delete,
  * each a group. The collections are a submenu of *Move to*, the one it's in
  * checked. The edit item is short, with what it edits under it, since the
- * menu is narrow.
+ * menu is narrow. `page`: the menu of the page showing the bookmark (the
+ * reader, the original), which says what it is: the ways to open it are
+ * symbols alone, Favorite is checked when it is one, and Edit is "Edit…".
  */
-function menuEntries(b: Bookmark, actions: BookmarkAction[]): MenuEntry[] {
+function menuEntries(b: Bookmark, actions: BookmarkAction[], page = false): MenuEntry[] {
   const entry = (a: BookmarkAction): MenuEntry =>
     a.id === "move"
       ? { title: a.label, symbol: a.symbol, children: moveEntries(b) }
       : a.id === "edit"
-        ? { id: a.id, title: "Edit", subtitle: "Title, tags and note", symbol: a.symbol }
-        : { id: a.id, title: a.label, symbol: a.symbol, destructive: a.destructive };
+        ? page
+          ? { id: a.id, title: "Edit…", symbol: a.symbol }
+          : { id: a.id, title: "Edit", subtitle: "Title, tags and note", symbol: a.symbol }
+        : page && a.id === "favorite"
+          ? { id: a.id, title: "Favorite", symbol: "star", checked: b.favorite }
+          : { id: a.id, title: a.label, symbol: a.symbol, destructive: a.destructive };
   const opens = actions.filter((a) => a.group === "open");
   const rest = actions.filter((a) => a.group !== "open");
   const row: MenuEntry[] =
@@ -447,7 +455,7 @@ function menuEntries(b: Bookmark, actions: BookmarkAction[]): MenuEntry[] {
           {
             // Untitled: an inline menu's title is drawn as a heading.
             title: "",
-            row: "medium",
+            row: page ? "small" : "medium",
             children: opens.map((a) => ({ id: a.id, title: a.short ?? a.label, symbol: a.symbol })),
           },
         ]
@@ -484,7 +492,8 @@ export async function showBookmarkMenu(b: Bookmark, o: BookmarkMenuOptions = {})
   if (systemMenus) {
     // Untitled: the menu grows out of the row or the reader, which already say
     // which bookmark it is, and a long title took the top of the menu.
-    const id = await systemMenu("", menuEntries(b, actions), o.at);
+    const page = !!o.inReader || !!o.omit?.includes("open-app");
+    const id = await systemMenu("", menuEntries(b, actions, page), o.at);
     if (id?.startsWith("to:")) move(b, id.slice(3) || null);
     else actions.find((a) => a.id === id)?.run();
     return;
@@ -502,12 +511,13 @@ export async function showBookmarkMenu(b: Bookmark, o: BookmarkMenuOptions = {})
 
 /**
  * What can be done to a collection or a tag, from its row's menu: rename,
- * move up or down (collections, in their own order), delete. `onGone` runs
- * when it no longer exists (deleted, or renamed: a tag's name is its id).
+ * move up or down (collections, in their own order: dimmed at the ends and
+ * when they're sorted otherwise), delete. `onGone` runs when it no longer
+ * exists (deleted, or renamed: a tag's name is its id).
  */
 export async function showSourceMenu(s: Source, at?: At, onGone?: () => void) {
   if (s.kind !== "collection" && s.kind !== "tag") return;
-  const actions: (SheetAction & { run: () => void; symbol: string })[] = [];
+  const actions: (SheetAction & { run: () => void; symbol: string; disabled?: boolean })[] = [];
   if (s.kind === "collection") {
     const list = collections();
     const i = list.findIndex((c) => c.id === s.id);
@@ -518,23 +528,23 @@ export async function showSourceMenu(s: Source, at?: At, onGone?: () => void) {
       symbol: "pencil",
       run: () => void renameCollectionPrompt(s.id),
     });
-    if (manual && i > 0)
-      actions.push({
-        id: "up",
-        label: "Move up",
-        symbol: "arrow.up",
-        run: () => void moveCollection(s.id, -1),
-      });
-    if (manual && i >= 0 && i < list.length - 1)
-      actions.push({
-        id: "down",
-        label: "Move down",
-        symbol: "arrow.down",
-        run: () => void moveCollection(s.id, 1),
-      });
+    actions.push({
+      id: "up",
+      label: "Move Up",
+      symbol: "arrow.up",
+      disabled: !manual || i <= 0,
+      run: () => void moveCollection(s.id, -1),
+    });
+    actions.push({
+      id: "down",
+      label: "Move Down",
+      symbol: "arrow.down",
+      disabled: !manual || i < 0 || i >= list.length - 1,
+      run: () => void moveCollection(s.id, 1),
+    });
     actions.push({
       id: "delete",
-      label: "Delete collection…",
+      label: "Delete Collection…",
       role: "destructive",
       symbol: "trash",
       run: () => void confirmDeleteCollection(s.id, onGone),
@@ -542,13 +552,13 @@ export async function showSourceMenu(s: Source, at?: At, onGone?: () => void) {
   } else {
     actions.push({
       id: "rename",
-      label: "Rename or merge…",
+      label: "Rename or Merge…",
       symbol: "pencil",
       run: () => void renameTagPrompt(s.name, onGone),
     });
     actions.push({
       id: "delete",
-      label: "Delete tag…",
+      label: "Delete Tag…",
       role: "destructive",
       symbol: "trash",
       run: () => void confirmDeleteTag(s.name, onGone),
@@ -558,7 +568,7 @@ export async function showSourceMenu(s: Source, at?: At, onGone?: () => void) {
     await Menu.popup(
       actions.flatMap((a) => [
         ...(a.role === "destructive" ? [{ type: "separator" as const }] : []),
-        { label: a.label, onSelect: a.run },
+        { label: a.label, disabled: a.disabled, onSelect: a.run },
       ]),
       at,
     );
@@ -570,18 +580,27 @@ export async function showSourceMenu(s: Source, at?: At, onGone?: () => void) {
         title,
         actions.flatMap((a): MenuEntry[] => [
           ...(a.role === "destructive" ? [{ separator: true as const }] : []),
-          { id: a.id, title: a.label, symbol: a.symbol, destructive: a.role === "destructive" },
+          {
+            id: a.id,
+            title: a.label,
+            symbol: a.symbol,
+            destructive: a.role === "destructive",
+            disabled: a.disabled,
+          },
         ]),
         at,
       )
-    : await actionSheet(title, actions);
+    : await actionSheet(
+        title,
+        actions.filter((a) => !a.disabled),
+      );
   actions.find((a) => a.id === chosen)?.run();
 }
 
 /** Asks for a new collection's name and makes it; `onCreated` gets it once the server has. */
 export const newCollectionPrompt = (onCreated?: (id: string) => void) =>
   promptText({
-    title: "New collection",
+    title: "New Collection",
     value: "",
     placeholder: "Name",
     confirm: "Create",
@@ -593,7 +612,7 @@ export const newCollectionPrompt = (onCreated?: (id: string) => void) =>
 
 const renameCollectionPrompt = (id: string) =>
   promptText({
-    title: "Rename collection",
+    title: "Rename Collection",
     value: collectionName(id),
     placeholder: "Name",
     confirm: "Rename",
@@ -604,10 +623,7 @@ async function confirmDeleteCollection(id: string, onGone?: () => void) {
   const n = countFor({ kind: "collection", id });
   const { action } = await AlertDialog.show({
     title: `Delete “${collectionName(id)}”?`,
-    description:
-      n > 0
-        ? `Its ${n} bookmark${n === 1 ? "" : "s"} move to Unsorted; none are deleted.`
-        : "It's empty.",
+    description: n > 0 ? "Its bookmarks go to Unsorted." : "It's empty.",
     actions: [
       { id: "delete", label: "Delete", role: "destructive" },
       { id: "cancel", label: "Cancel", role: "cancel" },
@@ -621,7 +637,8 @@ async function confirmDeleteCollection(id: string, onGone?: () => void) {
 
 const renameTagPrompt = (name: string, onGone?: () => void) =>
   promptText({
-    title: "Rename tag",
+    title: `Rename #${name}`,
+    message: "Bookmarks that already have the new tag keep one copy of it (a merge).",
     value: name,
     placeholder: "Tag",
     confirm: "Rename",

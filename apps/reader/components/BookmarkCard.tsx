@@ -3,8 +3,8 @@ import { nativeMenus, showBookmarkMenu } from "../lib/actions";
 import type { Bookmark } from "../lib/api";
 import { isKept } from "../lib/articles";
 import { onDisk } from "../lib/files";
-import { markRuns, shortDate } from "../lib/format";
-import { fonts, look } from "../lib/look";
+import { markRuns, readingTime, shortDate } from "../lib/format";
+import { fonts, glyphColors, look } from "../lib/look";
 import { motion } from "../lib/motion";
 import { displayTitle, type ShowField, timeFormat } from "../lib/prefs";
 import { opensAsPage } from "../lib/sites";
@@ -40,41 +40,32 @@ function cardHover(drag?: DragProps) {
 }
 
 /**
- * A page with no cover image gets a catalog card instead: its excerpt set in
- * serif under the site's name, on ruled paper.
+ * A page with no cover image gets a catalog card instead: the site's name
+ * stamped in red over a rule, and its excerpt set in serif under it.
  */
 function PaperCover(props: { b: Bookmark; height: number; radius?: number }) {
   const excerpt = () => props.b.excerpt?.replace(/\s+/g, " ").trim() ?? "";
   return (
     <View
-      class="overflow-hidden px-4 pt-3 bg-paper-deep"
+      class="overflow-hidden bg-card p-2.5"
       style={{
         height: props.height,
         borderTopLeftRadius: props.radius,
         borderTopRightRadius: props.radius,
       }}
     >
-      <View
-        // The catalog card's rule, in the stamp's red, faded.
-        class="flex-row items-center gap-1.5 border-b border-stamp/40 pb-2"
+      <Text
+        class="truncate text-stamp"
+        style={{ fontSize: 11, fontWeight: "600", letterSpacing: 1, lineHeight: 13 }}
       >
-        <Favicon url={props.b.faviconUrl} domain={props.b.domain} size={12} />
-        <Text
-          class="flex-1 truncate text-ink-faint"
-          style={{
-            fontSize: 10.5,
-            fontFamily: fonts.mono,
-            letterSpacing: 0.4,
-          }}
-        >
-          {props.b.domain.replace(/^www\./, "").toUpperCase()}
-        </Text>
-      </View>
+        {props.b.domain.replace(/^www\./, "").toUpperCase()}
+      </Text>
+      <View class="bg-rule" style={{ height: 1, marginTop: 6 }} />
       <If
         when={excerpt()}
         else={
           // No text to show: the card's blank ruled lines.
-          <View class="gap-[18px] pt-[22px]">
+          <View class="gap-[18px] pt-[16px]">
             <View class="bg-rule" style={{ height: 1 }} />
             <View class="bg-rule" style={{ height: 1 }} />
             <View class="bg-rule" style={{ height: 1 }} />
@@ -87,9 +78,10 @@ function PaperCover(props: { b: Bookmark; height: number; radius?: number }) {
           style={{
             fontFamily: fonts.serif,
             fontSize: 13,
-            lineHeight: 19,
+            lineHeight: 17,
             marginTop: 6,
-            numberOfLines: 4,
+            // As many whole lines as the card has room for under the name and its rule.
+            numberOfLines: Math.max(1, Math.floor((props.height - 46) / 17)),
           }}
         >
           {excerpt()}
@@ -147,20 +139,11 @@ function Marks(props: {
           Online only
         </Text>
       </If>
+      <If when={props.highlights !== false && hl() > 0}>
+        <HighlightMark n={hl()} maxScale={props.maxScale} />
+      </If>
       <If when={props.b.favorite}>
         <Icon name="starFill" size={12} class="tint-favorite" />
-      </If>
-      <If when={props.highlights !== false && hl() > 0}>
-        <View class="flex-row items-center gap-0.5">
-          <Icon name="highlighter" size={12} class="tint-ink-faint" />
-          <Text
-            class="text-ink-faint"
-            maxFontSizeMultiplier={props.maxScale}
-            style={{ fontSize: 11.5 }}
-          >
-            {hl()}
-          </Text>
-        </View>
       </If>
       <If when={status() === "failed" || status() === "pending"}>
         <View class="flex-row items-center gap-1">
@@ -178,22 +161,58 @@ function Marks(props: {
   );
 }
 
-/** "domain · collection · date" in one run, so it truncates as a whole. */
-function MetaLine(props: { b: Bookmark; showCollection: boolean; highlights?: boolean }) {
-  const text = () =>
-    [
-      props.b.domain.replace(/^www\./, ""),
-      props.showCollection ? collectionName(props.b.collectionId) : "",
-      shortDate(props.b.createdAt, undefined, timeFormat()),
-    ]
-      .filter(Boolean)
-      .join("  ·  ");
+/** A bookmark's highlights: the highlighter and their count, in the Highlights glyph's color. */
+function HighlightMark(props: { n: number; maxScale?: number }) {
   return (
-    <View class="flex-row items-center gap-2">
-      <Text class="min-w-0 flex-1 truncate text-ink-faint" style={{ fontSize: 12 }}>
-        {text()}
+    <View class="flex-row items-center" style={{ gap: 3 }}>
+      <Icon name="highlighter" size={12} color={glyphColors.highlights} />
+      <Text
+        maxFontSizeMultiplier={props.maxScale}
+        style={{ fontSize: 11.5, color: glyphColors.highlights }}
+      >
+        {props.n}
       </Text>
-      <Marks b={props.b} highlights={props.highlights} />
+    </View>
+  );
+}
+
+/**
+ * The meta line's words in one run, so they truncate as a whole: the site,
+ * the collection (outside one), how long it takes to read and when it was
+ * saved. Phones put the date before the minutes, as the design's rows do.
+ */
+export const metaText = (b: Bookmark, showCollection: boolean, phone?: boolean) => {
+  const date = shortDate(b.createdAt, undefined, timeFormat());
+  const minutes = readingTime(b.wordCount);
+  return [
+    b.domain.replace(/^www\./, ""),
+    showCollection ? collectionName(b.collectionId) : "",
+    ...(phone ? [date, minutes] : [minutes, date]),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+};
+
+/** The site's icon, then "site · collection · 9 min · Nov 14" and the marks. */
+function MetaLine(props: {
+  b: Bookmark;
+  showCollection: boolean;
+  highlights?: boolean;
+  /** A phone's: a larger icon and the date before the minutes. */
+  phone?: boolean;
+  maxScale?: number;
+}) {
+  return (
+    <View class="flex-row items-center" style={{ gap: 5 }}>
+      <Favicon url={props.b.faviconUrl} domain={props.b.domain} size={props.phone ? 16 : 14} />
+      <Text
+        class="min-w-0 shrink truncate text-ink-faint"
+        maxFontSizeMultiplier={props.maxScale}
+        style={{ fontSize: props.phone ? 12 : 11.5 }}
+      >
+        {metaText(props.b, props.showCollection, props.phone)}
+      </Text>
+      <Marks b={props.b} highlights={props.highlights} maxScale={props.maxScale} />
     </View>
   );
 }
@@ -236,7 +255,13 @@ const longPress = (b: () => Bookmark, touch?: boolean) =>
         void showBookmarkMenu(b(), { at: e.pagePosition })
     : undefined;
 
-const tagLine = (b: Bookmark) => b.tags.map((t) => `#${t}`).join("  ");
+/** Tags past this many are counted ("+2") rather than cut off mid-name. */
+const TAGS_SHOWN = 3;
+export const tagLine = (b: Bookmark, max = TAGS_SHOWN) => {
+  const shown = b.tags.slice(0, max).map((t) => `#${t}`);
+  const rest = b.tags.length - shown.length;
+  return [...shown, ...(rest > 0 ? [`+${rest}`] : [])].join(" ");
+};
 const excerptOf = (b: Bookmark) => b.excerpt?.replace(/\s+/g, " ").trim() ?? "";
 
 /** *Highlights* without *Bookmark info*: the count on its own, where the meta line would be. */
@@ -244,12 +269,7 @@ function HighlightCount(props: { b: Bookmark; on: (f: ShowField) => boolean }) {
   const n = () => highlightCount(props.b.id);
   return (
     <If when={props.on("highlights") && n() > 0}>
-      <View class="flex-row items-center gap-0.5">
-        <Icon name="highlighter" size={12} class="tint-ink-faint" />
-        <Text class="text-ink-faint" style={{ fontSize: 11.5 }}>
-          {n()}
-        </Text>
-      </View>
+      <HighlightMark n={n()} />
     </If>
   );
 }
@@ -275,6 +295,7 @@ function Note(props: { text: string; lines: number }) {
  * tags and the meta line. `lines` caps each of the text's.
  */
 function Details(props: ItemProps & { lines: number }) {
+  const phone = () => !!props.touch;
   const on = (f: ShowField) => !props.show || props.show(f);
   const b = () => props.b;
   return (
@@ -307,7 +328,12 @@ function Details(props: ItemProps & { lines: number }) {
         </Text>
       </If>
       <If when={on("info")} else={<HighlightCount b={b()} on={on} />}>
-        <MetaLine b={b()} showCollection={props.showCollection} highlights={on("highlights")} />
+        <MetaLine
+          b={b()}
+          showCollection={props.showCollection}
+          highlights={on("highlights")}
+          phone={phone()}
+        />
       </If>
     </>
   );
@@ -376,8 +402,9 @@ export function BookmarkCard(
             <Text
               class="text-ink"
               style={{
-                fontSize: 14.5,
-                lineHeight: 19,
+                fontFamily: fonts.serif,
+                fontSize: props.touch ? 15 : 14.5,
+                lineHeight: props.touch ? 20 : 19,
                 fontWeight: "600",
                 numberOfLines: 2,
               }}
@@ -415,20 +442,44 @@ export function BookmarkRow(props: {
   const thumbFailed = signal<string | null>(null);
   const excerpt = () => (on("description") ? excerptOf(b()) : "");
   const thumb = () => (
-    <If when={on("cover") && b().coverUrl && thumbFailed() !== b().coverUrl}>
-      <Image
-        class="bg-paper-deep"
-        src={b().coverUrl ?? ""}
-        onError={() => thumbFailed.set(b().coverUrl)}
-        style={{
-          width: 76,
-          height: 76,
-          borderRadius: 12,
-          borderCurve: "continuous",
-          objectFit: "cover",
-          marginTop: 2,
-        }}
-      />
+    <If when={on("cover")}>
+      <If
+        when={b().coverUrl && thumbFailed() !== b().coverUrl}
+        else={
+          // No cover: the site's initial on a card, as the catalog card has its name.
+          <View
+            class="items-center justify-center bg-card"
+            style={{
+              width: 64,
+              height: 64,
+              borderRadius: 10,
+              borderCurve: "continuous",
+              marginTop: 3,
+            }}
+          >
+            <Text
+              class="text-stamp"
+              style={{ fontFamily: fonts.serif, fontSize: 28, lineHeight: 34, fontWeight: "600" }}
+            >
+              {(b().domain.replace(/^www\./, "")[0] ?? "?").toUpperCase()}
+            </Text>
+          </View>
+        }
+      >
+        <Image
+          class="bg-paper-deep"
+          src={b().coverUrl ?? ""}
+          onError={() => thumbFailed.set(b().coverUrl)}
+          style={{
+            width: 64,
+            height: 64,
+            borderRadius: 10,
+            borderCurve: "continuous",
+            objectFit: "cover",
+            marginTop: 3,
+          }}
+        />
+      </If>
     </If>
   );
   const row = (
@@ -456,8 +507,9 @@ export function BookmarkRow(props: {
           <Text
             class="text-ink"
             style={{
-              fontSize: 16,
-              lineHeight: 21,
+              fontFamily: fonts.serif,
+              fontSize: 17,
+              lineHeight: 22,
               fontWeight: "600",
               numberOfLines: 2,
             }}
@@ -471,7 +523,7 @@ export function BookmarkRow(props: {
             <If when={excerpt()}>
               <Text
                 class="text-ink-soft"
-                style={{ fontSize: 13.5, lineHeight: 18, numberOfLines: 2 }}
+                style={{ fontSize: 15, lineHeight: 20, numberOfLines: 2 }}
               >
                 {excerpt()}
               </Text>
@@ -489,15 +541,13 @@ export function BookmarkRow(props: {
           </Text>
         </If>
         <If when={on("info")} else={<HighlightCount b={b()} on={on} />}>
-          <View class="mt-1 flex-row items-center gap-1.5">
-            <Favicon url={b().faviconUrl} domain={b().domain} size={13} />
-            <View class="min-w-0 flex-1">
-              <MetaLine
-                b={b()}
-                showCollection={props.showCollection}
-                highlights={props.show ? on("highlights") : undefined}
-              />
-            </View>
+          <View style={{ paddingTop: 1 }}>
+            <MetaLine
+              b={b()}
+              phone
+              showCollection={props.showCollection}
+              highlights={props.show ? on("highlights") : undefined}
+            />
           </View>
         </If>
       </View>
@@ -518,19 +568,30 @@ export function BookmarkListRow(props: ItemProps & { coverLeft?: boolean }) {
   const thumb = () => (
     <If when={on("cover")}>
       <View
-        class="overflow-hidden bg-paper-deep"
+        class={`items-center justify-center overflow-hidden ${b().coverUrl && thumbFailed() !== b().coverUrl ? "bg-paper-deep" : "bg-card"}`}
         style={{
           width: 96,
-          height: 72,
-          borderRadius: 10,
+          height: 64,
+          borderRadius: 8,
           borderCurve: "continuous",
         }}
       >
-        <If when={b().coverUrl && thumbFailed() !== b().coverUrl}>
+        <If
+          when={b().coverUrl && thumbFailed() !== b().coverUrl}
+          else={
+            // No cover: the site's initial on a card, as the phone's rows have it.
+            <Text
+              class="text-stamp"
+              style={{ fontFamily: fonts.serif, fontSize: 26, lineHeight: 32, fontWeight: "600" }}
+            >
+              {(b().domain.replace(/^www\./, "")[0] ?? "?").toUpperCase()}
+            </Text>
+          }
+        >
           <Image
             src={b().coverUrl ?? ""}
             onError={() => thumbFailed.set(b().coverUrl)}
-            style={{ width: 96, height: 72, objectFit: "cover" }}
+            style={{ width: 96, height: 64, objectFit: "cover" }}
           />
         </If>
       </View>
@@ -547,17 +608,18 @@ export function BookmarkListRow(props: ItemProps & { coverLeft?: boolean }) {
       onContextMenu={
         nativeMenus ? (e) => void showBookmarkMenu(b(), { at: e.pagePosition }) : undefined
       }
-      class="flex-row gap-4 rounded-xl px-4 py-3.5 hover:bg-card-hover active:bg-selected"
+      class="flex-row gap-3.5 rounded-xl px-4 py-3 hover:bg-card-hover active:bg-selected"
       style={props.drag?.style()}
     >
       <If when={props.coverLeft}>{thumb()}</If>
-      <View class="min-w-0 flex-1 gap-1.5">
+      <View class="min-w-0 flex-1 gap-1">
         <If when={on("title")}>
           <Text
             class="text-ink"
             style={{
+              fontFamily: fonts.serif,
               fontSize: 15.5,
-              lineHeight: 21,
+              lineHeight: 20,
               fontWeight: "600",
               numberOfLines: 2,
             }}
@@ -574,54 +636,17 @@ export function BookmarkListRow(props: ItemProps & { coverLeft?: boolean }) {
 }
 
 /**
- * A headline: one line of favicon (or the cover, small), title and what
- * *Show in Headlines* asks for, for the densest view.
+ * A headline, for the densest view: on wide windows one line of favicon (or
+ * the cover, small), title and what *Show in Headlines* asks for, with the
+ * site and date at the row's end; on phones the title in serif over the
+ * meta line.
  */
 export function BookmarkHeadline(props: ItemProps) {
   const b = () => props.b;
   const on = (f: ShowField) => !props.show || props.show(f);
   const failed = signal<string | null>(null);
-  const row = (
-    <View
-      role="button"
-      accessibilityLabel={displayTitle(b())}
-      testID={`headline-${b().id}`}
-      ref={props.drag?.ref}
-      {...(props.drag?.handlers ?? {})}
-      onPress={props.onOpen}
-      onLongPress={longPress(b, props.touch)}
-      onContextMenu={
-        nativeMenus ? (e) => void showBookmarkMenu(b(), { at: e.pagePosition }) : undefined
-      }
-      // 48 points on phones: a finger's target is 44 at the least.
-      // grows with the text (Dynamic Type) rather than crowd it.
-      class={`${props.touch ? "min-h-12 py-2" : "h-10"} flex-row items-center gap-2.5 rounded-lg px-3 hover:bg-card-hover active:bg-selected ${focusRing}`}
-      style={props.drag?.style()}
-    >
-      <If
-        when={on("cover") && b().coverUrl && failed() !== b().coverUrl}
-        else={<Favicon url={b().faviconUrl} domain={b().domain} size={14} />}
-      >
-        <Image
-          src={b().coverUrl ?? ""}
-          onError={() => failed.set(b().coverUrl)}
-          style={{ width: 28, height: 20, borderRadius: 4, objectFit: "cover" }}
-        />
-      </If>
-      <If when={on("title")}>
-        <Text
-          class="min-w-0 truncate text-ink"
-          style={{
-            fontSize: props.touch ? 15 : 14,
-            fontWeight: "500",
-            flexShrink: 1,
-            // Phones: the title takes the row, the date and marks what it leaves.
-            ...(props.touch ? { flexGrow: 1 } : {}),
-          }}
-        >
-          {displayTitle(b())}
-        </Text>
-      </If>
+  const extras = () => (
+    <>
       <If when={props.snippet || (on("description") && excerptOf(b()))}>
         <Text class="min-w-0 truncate text-ink-faint" style={{ fontSize: 13, flexShrink: 2 }}>
           {props.snippet
@@ -641,30 +666,100 @@ export function BookmarkHeadline(props: ItemProps) {
           {tagLine(b())}
         </Text>
       </If>
-      <If
-        when={props.touch}
-        else={
-          <View class="min-w-[120px] flex-1">
-            <If when={on("info")} else={<HighlightCount b={b()} on={on} />}>
-              <MetaLine
-                b={b()}
-                showCollection={props.showCollection}
-                highlights={on("highlights")}
-              />
-            </If>
+    </>
+  );
+  const handlers = {
+    role: "button" as const,
+    accessibilityLabel: displayTitle(b()),
+    testID: `headline-${b().id}`,
+    ref: props.drag?.ref,
+    ...(props.drag?.handlers ?? {}),
+    onPress: props.onOpen,
+    onLongPress: longPress(b, props.touch),
+    onContextMenu: nativeMenus
+      ? (e: { pagePosition: { x: number; y: number } }) =>
+          void showBookmarkMenu(b(), { at: e.pagePosition })
+      : undefined,
+  };
+  const row = props.touch ? (
+    // A phone's: the title in serif over the meta line, as its list rows.
+    <View
+      {...handlers}
+      class={`px-4 py-3 active:bg-selected ${focusRing}`}
+      style={props.drag?.style()}
+    >
+      <View class="absolute right-0 bottom-0 left-4 bg-rule" style={{ height: 1 / pixelRatio() }} />
+      <View class="min-w-0 gap-[3px]">
+        <If when={on("title")}>
+          <Text
+            class="truncate text-ink"
+            style={{ fontFamily: fonts.serif, fontSize: 17, lineHeight: 22, fontWeight: "600" }}
+          >
+            {displayTitle(b())}
+          </Text>
+        </If>
+        <If
+          when={props.snippet || (on("description") && excerptOf(b())) || (on("note") && b().note)}
+        >
+          <View class="min-w-0 flex-row gap-2">{extras()}</View>
+        </If>
+        <If when={on("info")} else={<HighlightCount b={b()} on={on} />}>
+          <View style={{ paddingTop: 1 }}>
+            <MetaLine
+              b={b()}
+              phone
+              maxScale={1.5}
+              showCollection={props.showCollection}
+              highlights={on("highlights")}
+            />
           </View>
-        }
+        </If>
+      </View>
+    </View>
+  ) : (
+    <View
+      {...handlers}
+      class={`h-[38px] flex-row items-center gap-2.5 rounded-lg px-3 hover:bg-card-hover active:bg-selected ${focusRing}`}
+      style={props.drag?.style()}
+    >
+      <If
+        when={on("cover") && b().coverUrl && failed() !== b().coverUrl}
+        else={<Favicon url={b().faviconUrl} domain={b().domain} size={14} />}
       >
-        {/* A phone's row is too narrow for the site (its icon is there) and
-            the collection: the date and the marks. */}
-        <View class="shrink-0 flex-row items-center gap-2">
-          <If when={on("info")} else={<HighlightCount b={b()} on={on} />}>
-            {/* Secondary: it grows less than the title, which keeps the row. */}
-            <Text class="text-ink-faint" maxFontSizeMultiplier={1.5} style={{ fontSize: 12 }}>
-              {shortDate(b().createdAt, undefined, timeFormat())}
-            </Text>
-            <Marks b={b()} highlights={on("highlights")} maxScale={1.5} />
+        <Image
+          src={b().coverUrl ?? ""}
+          onError={() => failed.set(b().coverUrl)}
+          style={{ width: 28, height: 20, borderRadius: 4, objectFit: "cover" }}
+        />
+      </If>
+      <If when={on("title")}>
+        <Text
+          class="min-w-0 truncate text-ink"
+          style={{ fontSize: 14, lineHeight: 18, fontWeight: "500", flexShrink: 1 }}
+        >
+          {displayTitle(b())}
+        </Text>
+      </If>
+      {extras()}
+      <View class="flex-1" />
+      {/* The marks, then the site and the date at the row's end. */}
+      <If when={on("info")} else={<HighlightCount b={b()} on={on} />}>
+        <View class="shrink-0 flex-row items-center gap-2.5">
+          <If when={on("highlights") && highlightCount(b().id) > 0}>
+            <HighlightMark n={highlightCount(b().id)} />
           </If>
+          <Text class="truncate text-ink-faint" style={{ fontSize: 12, maxWidth: 220 }}>
+            {[
+              b().domain.replace(/^www\./, ""),
+              props.showCollection ? collectionName(b().collectionId) : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </Text>
+          <Text class="text-ink-faint" style={{ fontSize: 12, fontVariant: ["tabular-nums"] }}>
+            {shortDate(b().createdAt, undefined, timeFormat())}
+          </Text>
+          <Marks b={b()} highlights={false} />
         </View>
       </If>
     </View>
@@ -773,8 +868,9 @@ export function MoodboardTile(props: ItemProps) {
             <Text
               class="text-ink"
               style={{
-                fontSize: 13.5,
-                lineHeight: 18,
+                fontFamily: fonts.serif,
+                fontSize: props.touch ? 15 : 14,
+                lineHeight: props.touch ? 20 : 18,
                 fontWeight: "600",
                 numberOfLines: 3,
               }}

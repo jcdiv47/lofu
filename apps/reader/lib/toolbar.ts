@@ -21,11 +21,15 @@ export type ToolbarItem =
       id: string;
       /** An SF Symbol. */
       symbol: string;
+      /** Text after the symbol, in the button itself (the reader's "2 not found"). */
+      title?: string;
       label: string;
       /** The symbol's color, or for a `prominent` item, its glass's. */
       tint?: string;
       prominent?: boolean;
       disabled?: boolean;
+      /** It opens a menu: a chevron follows its symbol, as a menu's toolbar item. */
+      menu?: boolean;
       /** `at`: the pointer, from the window's top left; `search`: the search field's frame then, if there is one. */
       onPress: (at: { x: number; y: number }, search: Frame | null) => void;
     }

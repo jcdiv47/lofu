@@ -16,6 +16,8 @@ mod edges;
 mod glassbar;
 #[cfg(target_os = "ios")]
 mod prompt;
+#[cfg(target_os = "ios")]
+mod titles;
 
 /// UIKit's controls (`controls::ios`), registered on every view.
 #[cfg(target_os = "ios")]
@@ -23,6 +25,7 @@ mod prompt;
 fn ios_components(components: &nsh_platform_ios::Components) {
     controls::ios::register(components);
     edges::register(components);
+    titles::install();
     glassbar::register(components);
 }
 
@@ -596,9 +599,20 @@ mod menu {
             .map(NSString::from_str)
     }
 
+    /// The item's SF Symbol, in the stamp as the design's menus draw them
+    /// (a destructive item's stays the system's red, with its title).
     unsafe fn symbol(value: &Value) -> Option<Retained<AnyObject>> {
         let name = text(value, "symbol")?;
-        unsafe { msg_send![class!(UIImage), systemImageNamed: &*name] }
+        let image: Option<Retained<AnyObject>> =
+            unsafe { msg_send![class!(UIImage), systemImageNamed: &*name] };
+        if value.get("destructive").and_then(Value::as_bool) == Some(true) {
+            return image;
+        }
+        let stamp = crate::titles::stamp();
+        // UIImageRenderingModeAlwaysOriginal: the menu keeps the color.
+        image.map(|i| unsafe {
+            msg_send![&*i, imageWithTintColor: &*stamp, renderingMode: 1isize]
+        })
     }
 
     /// Whether `value` is a row: its children drawn in place, side by side.
@@ -663,6 +677,10 @@ mod menu {
             if value.get("checked").and_then(Value::as_bool) == Some(true) {
                 // UIMenuElementStateOn
                 let _: () = msg_send![&*action, setState: 1isize];
+            }
+            if value.get("disabled").and_then(Value::as_bool) == Some(true) {
+                // UIMenuElementAttributesDisabled
+                let _: () = msg_send![&*action, setAttributes: 1usize];
             }
             Some(action)
         }

@@ -1,9 +1,15 @@
 import { Keyboard } from "lofu/native";
 import {
   batch,
+  Clipboard,
   cleanup,
+  createAnimatedValue,
   effect,
+  Image,
+  type JSX,
   platform,
+  reduceMotion,
+  Scroll,
   safeArea,
   signal,
   Text,
@@ -12,8 +18,9 @@ import {
   type ViewRef,
 } from "nsh";
 import {
-  AlertDialog,
   createRichEditor,
+  Dialog,
+  defineExtension,
   insertContentAt,
   link,
   RichEditor,
@@ -25,7 +32,9 @@ import {
   StarterKit,
   TableKit,
 } from "nsh/base";
+import { isAvailable, Menu } from "nsh/desktop";
 import { findQuote, quoteAt } from "../../../packages/shared/src/anchor";
+import unreadableIcon from "../assets/icons/unreadable.svg";
 import { BookmarkDropdown } from "../components/BookmarkMenu";
 import {
   nativeControls,
@@ -37,6 +46,7 @@ import {
   GlassButton,
   GlassGroup,
   GlassTint,
+  Icon,
   IconButton,
   RoundGlassButton,
   TopEdge,
@@ -49,6 +59,7 @@ import {
   hasBrowser,
   nativeMenus,
   notice,
+  openInBrowser,
   openOriginal,
   shareBookmark,
   showBookmarkMenu,
@@ -81,8 +92,8 @@ import {
 } from "../lib/docIndex";
 import { nativeEditMenu, useEditMenuItem } from "../lib/editMenu";
 import { isFootnoteNumber, numberFootnotes, raiseFootnotes } from "../lib/footnotes";
-import { readingTime } from "../lib/format";
-import { fonts, glass, highlightClass, look } from "../lib/look";
+import { readingTime, shortDate } from "../lib/format";
+import { fonts, glass, glyphColors, highlightClass, look } from "../lib/look";
 import {
   depthTitle,
   type FormulaPicture,
@@ -92,7 +103,9 @@ import {
   protectMath,
   typesetMath,
 } from "../lib/math";
+import { displayTitle, timeFormat } from "../lib/prefs";
 import {
+  collectionName,
   bookmark as current,
   removeHighlight as dropHighlight,
   inTrash,
@@ -274,36 +287,96 @@ export function compactCells(doc: RichNodeJSON): RichNodeJSON {
 }
 
 /**
- * The bookmark's note as a block under the article's title: a blockquote of
- * paragraphs marked `textAlign: "justify"` (styled apart, as table cells
- * are). Returns the document and the note's range, which the text index
- * leaves out.
+ * Marks the blocks the reader adds around the article's title (`lofu`:
+ * `"kicker"`, `"meta"`, `"note"`), which its classes style apart, and the
+ * bookmark's tags in the meta line (`tagInk`).
  */
-export function withNote(
+const headExtensions = [
+  defineExtension({
+    name: "lofuHead",
+    addGlobalAttributes: () => [
+      { types: ["paragraph", "blockquote"], attributes: { lofu: { default: null } } },
+    ],
+  }),
+  defineExtension({ name: "tagInk", mark: {} }),
+];
+
+/** What the reader shows around the article's title. */
+export interface ArticleHead {
+  /** Over the title (phones): the site, in the accent. */
+  kicker?: string;
+  /** Under the title: the site, collection, reading time and date. */
+  meta?: string;
+  /** After the meta, in the tags' ink. */
+  tags?: string[];
+  /** The bookmark's note, under the meta. */
+  note?: string | null;
+}
+
+type MarkJSON = { type: string };
+const textRuns = (line: string, marks?: MarkJSON[]): RichNodeJSON[] =>
+  line ? [{ type: "text", text: line, ...(marks ? { marks } : {}) } as RichNodeJSON] : [];
+
+/**
+ * The article's head: a kicker over its title, a meta line and the bookmark's
+ * note under it, each marked `lofu` (styled apart, as table cells are).
+ * Returns the document and the ranges added, which the text index leaves
+ * out: quotes are matched in the article's own text.
+ */
+export function withHead(
   doc: RichNodeJSON,
-  note: string | null,
-): { doc: RichNodeJSON; note: { from: number; to: number } | null } {
-  const text = note?.trim();
-  if (!text) return { doc, note: null };
+  head: ArticleHead,
+): { doc: RichNodeJSON; added: { from: number; to: number }[] } {
   const content = doc.content ?? [];
-  const first = content[0];
-  const at = first?.type === "heading" ? 1 : 0;
-  const paragraphs = text.split(/\n\s*\n/).map((para) => ({
-    type: "paragraph",
-    attrs: { textAlign: "justify" },
-    content: para
-      .split("\n")
-      .flatMap((line, k) => [
-        ...(k ? [{ type: "hardBreak" }] : []),
-        ...(line ? [{ type: "text", text: line }] : []),
-      ]),
-  }));
-  const block: RichNodeJSON = { type: "blockquote", content: paragraphs as RichNodeJSON[] };
-  const from = content.slice(0, at).reduce((n, c) => n + nodeSize(c), 0);
-  return {
-    doc: { ...doc, content: [...content.slice(0, at), block, ...content.slice(at)] },
-    note: { from, to: from + nodeSize(block) },
+  const titled = content[0]?.type === "heading";
+  const before: RichNodeJSON[] = [];
+  const after: RichNodeJSON[] = [];
+  if (head.kicker && titled) {
+    before.push({
+      type: "paragraph",
+      attrs: { lofu: "kicker" },
+      content: textRuns(head.kicker),
+    } as RichNodeJSON);
+  }
+  const tags = (head.tags ?? []).filter(Boolean);
+  if (head.meta || tags.length) {
+    const tagText = tags.map((t) => `#${t}`).join(" ");
+    after.push({
+      type: "paragraph",
+      attrs: { lofu: "meta" },
+      content: [
+        ...textRuns(head.meta && tagText ? `${head.meta} · ` : (head.meta ?? "")),
+        ...textRuns(tagText, [{ type: "tagInk" }]),
+      ],
+    } as RichNodeJSON);
+  }
+  const note = head.note?.trim();
+  if (note) {
+    const paragraphs = note.split(/\n\s*\n/).map((para) => ({
+      type: "paragraph",
+      attrs: { textAlign: "justify" },
+      content: para
+        .split("\n")
+        .flatMap((line, k) => [...(k ? [{ type: "hardBreak" }] : []), ...textRuns(line)]),
+    }));
+    after.push({
+      type: "blockquote",
+      attrs: { lofu: "note" },
+      content: paragraphs as RichNodeJSON[],
+    } as RichNodeJSON);
+  }
+  if (!before.length && !after.length) return { doc, added: [] };
+  const at = titled ? 1 : 0;
+  const out = [...before, ...content.slice(0, at), ...after, ...content.slice(at)];
+  const added: { from: number; to: number }[] = [];
+  const range = (blocks: RichNodeJSON[], from: number) => {
+    const to = from + blocks.reduce((n, c) => n + nodeSize(c), 0);
+    if (to > from) added.push({ from, to });
+    return to;
   };
+  const titleEnd = range(before, 0) + content.slice(0, at).reduce((n, c) => n + nodeSize(c), 0);
+  range(after, titleEnd);
+  return { doc: { ...doc, content: out }, added };
 }
 
 /** The widest the text gets, for a comfortable line length. */
@@ -317,8 +390,8 @@ const TOOLBAR = 52;
  * points, so Back sits further in than the space asks (measured on macOS 26).
  */
 const BACK_ROOM = 74;
-/** The window toolbar's actions at the trailing end (macOS). */
-const ACTIONS_ROOM = 300;
+/** The window toolbar's actions at the trailing end (macOS): seven, then ••• apart. */
+const ACTIONS_ROOM = 340;
 
 interface Placed {
   highlight: Highlight;
@@ -341,6 +414,8 @@ export function Reader(props: {
   wide: boolean;
   /** Leading room for the window's controls when the sidebar is hidden. */
   toolbarInset?: number;
+  /** Phones: another page is pushed over the reader (its overlays hide). */
+  covered?: () => boolean;
 }) {
   /** The bookmark as it is now (favorite and Trash change while it's open). */
   const b = () => current(props.bookmark.id) ?? props.bookmark;
@@ -548,9 +623,36 @@ export function Reader(props: {
 
   /** The article as shown: compared with the server's when that comes. */
   let shown: string | null = null;
-  /** What `show` last laid out, and the note it put above the text. */
+  /** What `show` last laid out, and the head it put around the title (`headKey`). */
   let last: Kept | null = null;
-  let shownNote: string | null = null;
+  let shownHead: string | null = null;
+
+  /** The site, without `www.`. */
+  const site = () => b().domain.replace(/^www\./, "");
+  /**
+   * What goes around the title (reactive): on phones the site over it and
+   * "site · min · #tags" under it; on the desktops "site · collection · min
+   * · date · #tags". Then the note.
+   */
+  const head = (): ArticleHead => {
+    const bm = b();
+    const time = readingTime(bm.wordCount);
+    const parts = props.wide
+      ? [
+          site(),
+          collectionName(bm.collectionId),
+          time,
+          shortDate(bm.createdAt, undefined, timeFormat()),
+        ]
+      : [site(), time];
+    return {
+      kicker: props.wide ? undefined : site().toUpperCase(),
+      meta: parts.filter(Boolean).join(" · "),
+      tags: bm.tags,
+      note: bm.note,
+    };
+  };
+  const headKey = (h: ArticleHead) => JSON.stringify(h);
 
   /**
    * Shows an article (laid out from its Markdown), its highlights placed.
@@ -565,7 +667,12 @@ export function Reader(props: {
       content,
       format: "markdown",
       editable: false,
-      extensions: [StarterKit, TableKit.configure({ table: { resizable: false } }), ...mathMarks],
+      extensions: [
+        StarterKit,
+        TableKit.configure({ table: { resizable: false } }),
+        ...mathMarks,
+        ...headExtensions,
+      ],
       // StarterKit's link is the mark alone: opening a pressed link (the
       // editor being read-only, any press) is this plugin's. It opens in
       // the system's browser.
@@ -574,9 +681,10 @@ export function Reader(props: {
     const ed = (inPlace && untracked(editor)) || parser;
     hasFootnotes = content.includes("\uE000");
     last = a;
-    shownNote = b().note;
+    const h = head();
+    shownHead = headKey(h);
     const parsed = parser.getJSON();
-    const noted = withNote(parsed, shownNote);
+    const noted = withHead(parsed, h);
     let doc = parsed;
     // Formulas as the server drew them, in this appearance's ink.
     shownInk = untracked(look).ink;
@@ -599,7 +707,13 @@ export function Reader(props: {
       });
     }
     const formulas = math.formulas.length > 0;
-    if (a.images.length > 0 || hasFootnotes || formulas || content.includes("|") || noted.note) {
+    if (
+      a.images.length > 0 ||
+      hasFootnotes ||
+      formulas ||
+      content.includes("|") ||
+      noted.added.length
+    ) {
       doc = compactCells(raiseFootnotes(typesetMath(noted.doc, math.formulas, pictures)));
       if (a.images.length > 0 || formulaImages.length > 0) {
         sized = { doc, images: a.images, formulas: formulaImages, width: textWidth() };
@@ -608,7 +722,7 @@ export function Reader(props: {
     }
     // The whole text, though a long article is shown a page at a time.
     index = indexDoc(doc, isFootnoteNumber);
-    if (noted.note) index = withoutRange(index, noted.note.from, noted.note.to);
+    for (const r of noted.added) index = withoutRange(index, r.from, r.to);
     present(ed, doc, doc !== parsed || ed !== parser, ed !== parser ? shownTo : 0);
     shown = markdown;
     batch(() => {
@@ -652,10 +766,10 @@ export function Reader(props: {
     untracked(() => last && show({ ...last, highlights: all() }, true));
   });
 
-  // The note was edited: lay the article out again with it.
+  // The note, tags or collection were edited: lay the article out again with them.
   effect(() => {
-    const note = b().note;
-    if (note === shownNote || !last) return;
+    const key = headKey(head());
+    if (key === shownHead || !last) return;
     // With the highlights as they are now, not as the article came.
     untracked(() => last && show({ ...last, highlights: all() }));
   });
@@ -708,27 +822,71 @@ export function Reader(props: {
   // iOS: Highlight sits in the system's menu, beside Copy (src/editmenu.rs).
   const editMenu = useEditMenuItem(ARTICLE, "Highlight", () => void addHighlight());
 
-  /** Highlights the text has lost (the page changed, or the extraction did):
-   * shown as quotes, to keep or remove. */
-  const showOrphans = async () => {
-    const lost = orphans();
-    if (!lost.length) return;
-    const { action } = await AlertDialog.show({
-      title:
-        lost.length === 1
-          ? "A highlight isn't in this text"
-          : `${lost.length} highlights aren't in this text`,
-      description: `${lost.map((h) => `“${h.quote.trim()}”`).join("\n\n")}\n\nThe saved page doesn't have these words any more, so they can't be shown in place.`,
-      actions: [
-        {
-          id: "remove",
-          label: lost.length === 1 ? "Remove it" : "Remove them",
-          role: "destructive",
-        },
-        { id: "keep", label: "Keep", role: "cancel" },
-      ],
-    });
-    if (action === "remove") await removeHighlights(lost);
+  /**
+   * Highlights the text has lost (the page changed, or the extraction did):
+   * their quotes, to keep or remove. The desktops show them in a popover
+   * under the toolbar's "N not found" (`at`: where it was pressed, from the
+   * window's left), phones in a sheet.
+   */
+  const lostAt = signal<{ right: number; top: number } | null>(null);
+  const lostSheet = signal(false);
+  const showOrphans = (at?: { x: number; y: number }) => {
+    if (!orphans().length) return;
+    if (!props.wide) {
+      lostSheet.set(true);
+      return;
+    }
+    // Its right edge a little past the pill's, kept in the page.
+    const x = at && at.x >= 0 ? at.x - contentLeft() : width() - 160;
+    const right = Math.max(12, Math.min(width() - 352, width() - x - 150));
+    lostAt.set({ right, top: TOOLBAR + 4 });
+  };
+  const removeLost = async (gone: Highlight[]) => {
+    lostAt.set(null);
+    await removeHighlights(gone);
+    if (!orphans().length) lostSheet.set(false);
+  };
+
+  /** The text selected, as a copy would give it. */
+  const selectedText = () => {
+    const s = selection();
+    const ed = editor();
+    if (!s || s.empty || !ed) return "";
+    try {
+      return ed.textBetween(s.from, s.to, "\n");
+    } catch {
+      return "";
+    }
+  };
+  const copy = (text: string) => void Clipboard.writeText(text).catch(() => {});
+
+  /**
+   * The desktops: a secondary click on the text offers Highlight (over a
+   * selection) or Remove Highlight (in one), with Copy, as the system's
+   * text menus do.
+   */
+  const contextMenu = (at: { x: number; y: number }) => {
+    if (!isAvailable) return;
+    const s = selection();
+    const hit = underCaret();
+    if (s && !s.empty) {
+      const text = selectedText();
+      void Menu.popup(
+        [
+          { label: "Copy", onSelect: () => copy(text) },
+          { label: "Highlight", onSelect: () => void addHighlight() },
+        ],
+        at,
+      );
+    } else if (hit) {
+      void Menu.popup(
+        [
+          { label: "Remove Highlight", onSelect: () => void removeHighlight(hit) },
+          { label: "Copy", onSelect: () => copy(hit.highlight.quote) },
+        ],
+        at,
+      );
+    }
   };
 
   const menuButton = (label: string, onPress: () => void) => (
@@ -739,20 +897,17 @@ export function Reader(props: {
     </View>
   );
 
-  /** iOS only: the Mac keeps its own bubble. */
+  /** iOS: the system's glass for the selection's Highlight, where its edit menu has none. */
   const iosGlass = nativeControls && platform.os === "ios";
   const bubble = () => {
+    // Another page is over the reader: nothing of its own shows through.
+    if (props.covered?.()) return undefined;
     const s = selection();
-    // iOS: Highlight is in the system's menu over the selection.
-    if (nativeEditMenu && s && !s.empty) return undefined;
-    // The system's glass button where there is one: it answers the touch.
-    if (iosGlass) {
-      if (s && !s.empty) return <GlassButton label="Highlight" onPress={addHighlight} />;
-      const hit = underCaret();
-      if (hit) return <GlassButton label="Remove highlight" onPress={() => removeHighlight(hit)} />;
-      return undefined;
-    }
     if (s && !s.empty) {
+      // iOS: Highlight is in the system's menu over the selection; the
+      // desktops have the toolbar's highlighter and the text's menu.
+      if (nativeEditMenu || props.wide) return undefined;
+      if (iosGlass) return <GlassButton label="Highlight" onPress={addHighlight} />;
       return (
         <View class="flex-row rounded-full px-1" style={{ ...glass(), borderCurve: "continuous" }}>
           <GlassTint />
@@ -761,24 +916,37 @@ export function Reader(props: {
       );
     }
     const hit = underCaret();
-    if (hit) {
+    if (!hit) return undefined;
+    if (!props.wide) {
+      // Phones: the quote, with Copy and Remove Highlight.
       return (
-        <View class="flex-row rounded-full px-1" style={{ ...glass(), borderCurve: "continuous" }}>
-          <GlassTint />
-          {menuButton("Remove highlight", () => removeHighlight(hit))}
-        </View>
+        <HighlightCard
+          quote={hit.highlight.quote}
+          onCopy={() => {
+            copy(hit.highlight.quote);
+            view?.setSelection(hit.to, hit.to);
+          }}
+          onRemove={() => void removeHighlight(hit)}
+        />
       );
     }
-    return undefined;
+    return (
+      <View class="flex-row rounded-full px-1" style={{ ...glass(), borderCurve: "continuous" }}>
+        <GlassTint />
+        {menuButton("Remove Highlight", () => removeHighlight(hit))}
+      </View>
+    );
   };
 
-  const meta = () =>
-    [props.bookmark.domain.replace(/^www\./, ""), readingTime(props.bookmark.wordCount)]
-      .filter(Boolean)
-      .join(" · ");
+  /** "2 highlights · 1 not found": the phone's capsule. */
   const highlights = () =>
     (placed().length ? `${placed().length} highlight${placed().length === 1 ? "" : "s"}` : "") +
-    (orphans().length ? ` · ${orphans().length} not found` : "");
+    (orphans().length ? `${placed().length ? " · " : ""}${orphans().length} not found` : "");
+  /** "3 · 1 not found": shorter, while a highlight's card is up. */
+  const shortHighlights = () =>
+    orphans().length ? `${placed().length} · ${orphans().length} not found` : highlights();
+  /** The window toolbar's actions at the trailing end (macOS), which the title keeps clear of. */
+  const actionsRoom = () => ACTIONS_ROOM + (orphans().length ? 112 : 0) + (canHighlight() ? 36 : 0);
 
   // A narrower window or a rotated phone resizes the images (the text keeps its
   // positions, so highlights only need drawing again). Settles first: a window
@@ -802,9 +970,21 @@ export function Reader(props: {
    */
   const menuOptions = {
     inReader: true,
-    omit: toolbarActions,
+    // The desktops' toolbar opens the original and the browser too.
+    omit: props.wide ? [...toolbarActions, "open-app", "open-browser"] : toolbarActions,
     onGone: () => props.onBack(),
   } satisfies BookmarkMenuOptions;
+
+  /** Something is selected: the toolbar offers to highlight it. */
+  const canHighlight = () => {
+    const s = selection();
+    return !!s && !s.empty;
+  };
+  const favorite = () => void updateBookmark(b().id, { favorite: !b().favorite }).catch(() => {});
+  const remove = () =>
+    void deleteBookmark(b()).then((gone) => {
+      if (gone) props.onBack();
+    });
 
   /** The Mac's window toolbar has Back and the bookmark's actions (`lib/toolbar.ts`). */
   const native = props.wide && nativeToolbar;
@@ -830,13 +1010,37 @@ export function Reader(props: {
         },
         { kind: "mark", id: "back-end", onPlace: (_right, left) => backEnd.set(left) },
         { kind: "flex" },
+        ...(orphans().length
+          ? [
+              {
+                kind: "button" as const,
+                id: "not-found",
+                symbol: "text.bubble",
+                title: `${orphans().length} not found`,
+                label: "Highlights not found",
+                onPress: (at: { x: number; y: number }) => showOrphans(at),
+              },
+            ]
+          : []),
+        ...(canHighlight()
+          ? [
+              {
+                kind: "button" as const,
+                id: "highlight",
+                symbol: "highlighter",
+                label: "Highlight",
+                tint: glyphColors.highlights,
+                onPress: () => void addHighlight(),
+              },
+            ]
+          : []),
         {
           kind: "button",
           id: "favorite",
           symbol: bm.favorite ? "star.fill" : "star",
           label: bm.favorite ? "Remove from favorites" : "Add to favorites",
           tint: bm.favorite ? look().favorite : undefined,
-          onPress: () => void updateBookmark(bm.id, { favorite: !bm.favorite }).catch(() => {}),
+          onPress: favorite,
         },
         ...(canShare()
           ? [
@@ -851,16 +1055,6 @@ export function Reader(props: {
           : []),
         {
           kind: "button",
-          id: "delete",
-          symbol: "trash",
-          label: inTrash(bm) ? "Delete permanently" : "Delete",
-          onPress: () =>
-            void deleteBookmark(b()).then((gone) => {
-              if (gone) props.onBack();
-            }),
-        },
-        {
-          kind: "button",
           id: "edit",
           symbol: "pencil",
           label: "Edit title, tags and note",
@@ -869,11 +1063,27 @@ export function Reader(props: {
         {
           kind: "button",
           id: "original",
-          // The page in the app; the compass is the system's browser (`Browser.tsx`).
+          // The page in the app; the compass is the system's browser.
           symbol: "globe",
           label: "Open original",
           onPress: () => openOriginal(b()),
         },
+        {
+          kind: "button",
+          id: "browser",
+          symbol: "safari",
+          label: "Open in browser",
+          onPress: () => openInBrowser(b().url),
+        },
+        {
+          kind: "button",
+          id: "delete",
+          symbol: "trash",
+          label: inTrash(bm) ? "Delete permanently" : "Delete",
+          onPress: remove,
+        },
+        // ••• on a glass of its own, as the design parts it.
+        { kind: "gap" },
         {
           kind: "button",
           id: "more",
@@ -892,41 +1102,19 @@ export function Reader(props: {
       }}
       class="flex-1 bg-paper"
       onLayout={(e) => width.set(e.bounds.size.width)}
+      onContextMenu={props.wide ? (e) => contextMenu(e.pagePosition) : undefined}
     >
       <If
         when={editor()}
         else={
-          <View class="items-center gap-3 px-8 pt-32">
-            <Text class="text-center text-ink-soft" style={{ fontSize: 15, lineHeight: 21 }}>
-              {status()}
-            </Text>
-            <If when={b().contentStatus === "failed"}>
-              <Text
-                class="text-center text-ink-faint"
-                style={{ fontSize: 13.5, lineHeight: 19, maxWidth: 420 }}
-              >
-                Pages behind a login or a bot check save in full from the browser extension: open
-                the page there and save it again.
-              </Text>
-            </If>
-            <View class="flex-row items-center gap-2.5 pt-2">
-              <If when={b().contentStatus === "failed" && !retrying()}>
-                <GlassButton
-                  label="Try reading it again"
-                  testID="retry"
-                  onPress={() => void retry()}
-                />
-              </If>
-              <If when={b().contentStatus !== "ok" || !editor()}>
-                <GlassButton
-                  label="Open original"
-                  prominent
-                  testID="open-original"
-                  onPress={() => openOriginal(b())}
-                />
-              </If>
-            </View>
-          </View>
+          <Unavailable
+            wide={props.wide}
+            status={status()}
+            failed={b().contentStatus === "failed" && !retrying()}
+            reason={b().contentError}
+            onRetry={() => void retry()}
+            onOriginal={() => openOriginal(b())}
+          />
         }
       >
         {(ed) => (
@@ -966,7 +1154,9 @@ export function Reader(props: {
               nodes: {
                 paragraph: "text-[18px] leading-[30px] mb-5",
                 heading: "font-semibold mt-8 mb-3",
-                "heading[level=1]": "text-[32px] leading-[39px] mt-0 mb-6",
+                "heading[level=1]": props.wide
+                  ? "text-[34px] leading-[40px] font-bold mt-0 mb-3"
+                  : "text-[28px] leading-[34px] font-bold mt-0 mb-2",
                 "heading[level=2]": "text-[24px] leading-[31px]",
                 "heading[level=3]": "text-[20px] leading-[27px]",
                 blockquote: `pl-4 border-l-2 border-rule`,
@@ -984,8 +1174,18 @@ export function Reader(props: {
                 "paragraph[textAlign=center]": "text-center text-[18px] leading-[30px] mb-5",
                 // Formulas in text lowered to the baseline (depthTitle).
                 ...depthClasses,
-                // The bookmark's note (withNote).
-                "paragraph[textAlign=justify]": `text-[15px] leading-[23px] mb-2 text-ink-soft`,
+                // The bookmark's note (withHead).
+                "paragraph[textAlign=justify]": props.wide
+                  ? "text-[17px] leading-[27px] mb-0 text-ink-soft"
+                  : "text-[16px] leading-[25px] mb-0 text-ink-soft",
+                // The article's head (withHead): the site over the title,
+                // what it is under it, the note in a rule of the accent.
+                "paragraph[lofu=kicker]":
+                  "font-[system-ui] text-[12px] leading-[16px] tracking-wide font-medium text-stamp mb-1.5",
+                "paragraph[lofu=meta]": `font-[system-ui] text-[13px] leading-[18px] text-ink-faint ${
+                  props.wide ? "mb-5" : "mb-6"
+                }`,
+                "blockquote[lofu=note]": "pl-4 py-1 border-l-2 border-stamp mb-7",
               },
               marks: {
                 code: `font-mono text-[15px] rounded-sm bg-selected`,
@@ -997,50 +1197,88 @@ export function Reader(props: {
                 // Scripts of formulas Unicode has no raised or lowered letters for.
                 mathSub: "text-[13px]",
                 mathSup: "text-[13px]",
+                // The bookmark's tags in the head's meta line.
+                tagInk: "text-tag",
               },
             }}
             styles={{
               root: { color: look().ink, fontFamily: fonts.serif },
-              selection: { backgroundColor: look().highlight },
+              // A pale stamp, so a selection never reads as a saved highlight.
+              selection: { backgroundColor: `${look().stamp}38` },
             }}
           />
         )}
       </If>
-      <If when={!props.wide && (placed().length || orphans().length)}>
-        {/* Phones: the count on a small capsule of glass over the article's foot. */}
+      <If when={!props.wide}>
+        {/* Phones: Share, the highlights and the original, on glass over the
+            article's foot. */}
         <View
-          class="absolute right-0 left-0 items-center"
+          class="absolute right-0 left-0 flex-row items-center justify-between px-6"
           style={{ bottom: Math.max(safeArea().bottom, 12) + 6, pointerEvents: "box-none" }}
         >
-          {/* iOS 26: the text fades out under the capsule, as under any bar. */}
+          {/* iOS 26: the text fades out under the buttons, as under any bar. */}
           {nativeScrollEdges && <ScrollEdge edge="bottom" />}
-          <If
-            when={iosGlass}
-            else={
-              <View
-                role={orphans().length ? "button" : undefined}
-                onPress={orphans().length ? () => void showOrphans() : undefined}
-                class="h-8 justify-center rounded-full px-3.5"
-                style={{ ...glass(), borderCurve: "continuous" }}
-              >
-                <GlassTint />
-                <Text testID="highlight-count" class="text-stamp" style={{ fontSize: 13 }}>
-                  {highlights()}
-                </Text>
-              </View>
-            }
-          >
-            <SystemGlassButton
-              title={highlights()}
-              label={orphans().length ? `${highlights()}: show those not found` : highlights()}
-              tint={look().stamp}
-              testID="highlight-count"
-              onPress={() => {
-                if (orphans().length) void showOrphans();
-              }}
-            />
+          <View style={{ width: 48 }}>
+            <If when={canShare()}>
+              <RoundGlassButton
+                name="share"
+                label="Share"
+                testID="reader-share"
+                diameter={48}
+                color={look().stamp}
+                onPress={() => shareBookmark(b())}
+              />
+            </If>
+          </View>
+          <If when={placed().length || orphans().length}>
+            <If
+              when={iosGlass}
+              else={
+                <View
+                  role={orphans().length ? "button" : undefined}
+                  accessibilityLabel={
+                    orphans().length ? `${highlights()}: show those not found` : undefined
+                  }
+                  onPress={orphans().length ? () => showOrphans() : undefined}
+                  class="h-12 flex-row items-center gap-2 rounded-full px-5"
+                  style={{ ...glass(), borderCurve: "continuous" }}
+                >
+                  <GlassTint />
+                  <Icon name="pencil" size={16} class="tint-stamp" />
+                  <Text testID="highlight-count" class="text-stamp" style={{ fontSize: 15 }}>
+                    {underCaret() ? shortHighlights() : highlights()}
+                  </Text>
+                </View>
+              }
+            >
+              <SystemGlassButton
+                icon="pencil"
+                title={underCaret() ? shortHighlights() : highlights()}
+                label={orphans().length ? `${highlights()}: show those not found` : highlights()}
+                tint={look().stamp}
+                testID="highlight-count"
+                style={{ height: 48 }}
+                onPress={() => {
+                  if (orphans().length) showOrphans();
+                }}
+              />
+            </If>
           </If>
+          <RoundGlassButton
+            name="globe"
+            label="Open original"
+            testID="reader-original"
+            diameter={48}
+            color={look().stamp}
+            onPress={() => openOriginal(b())}
+          />
         </View>
+        <LostSheet
+          open={lostSheet()}
+          lost={orphans()}
+          onDone={() => lostSheet.set(false)}
+          onRemove={(h) => void removeLost([h])}
+        />
       </If>
       <If when={!props.wide && platform.os === "ios"}>
         <TopEdge />
@@ -1057,12 +1295,12 @@ export function Reader(props: {
           class="absolute top-0 right-0 left-0 flex-row items-center gap-2.5"
           style={{
             // With the window's toolbar, Back and the actions are its items:
-            // the row keeps what's said about the page, beside Back and clear
-            // of the items at the trailing end.
+            // the row keeps the article's title, beside Back and clear of the
+            // items at the trailing end.
             height: native ? TOOLBAR : TOOLBAR + 8,
             paddingTop: native ? 0 : 8,
             paddingLeft: (props.toolbarInset ?? 0) + (native ? backRoom() : 16),
-            paddingRight: native ? ACTIONS_ROOM : 16,
+            paddingRight: native ? actionsRoom() : 16,
           }}
         >
           <If when={!native}>
@@ -1073,47 +1311,60 @@ export function Reader(props: {
               onPress={props.onBack}
             />
           </If>
-          <Text
-            class={native ? "truncate text-ink-soft" : "flex-1 truncate text-ink-soft"}
-            style={{ fontSize: 12.5, flexShrink: 1 }}
-          >
-            {meta()}
-          </Text>
-          <View
-            role={orphans().length ? "button" : undefined}
-            accessibilityLabel={orphans().length ? "Highlights not found" : undefined}
-            onPress={orphans().length ? () => void showOrphans() : undefined}
-            class="active:opacity-60"
-          >
-            <Text testID="highlight-count" class="text-stamp" style={{ fontSize: 12 }}>
-              {highlights()}
+          {/* The article's title over its site. */}
+          <View class="flex-1 px-1" style={{ flexShrink: 1 }}>
+            <Text
+              testID="reader-title"
+              class="truncate text-ink"
+              style={{ fontSize: 13, lineHeight: 16, fontWeight: "600" }}
+            >
+              {displayTitle(b())}
+            </Text>
+            <Text
+              testID="reader-site"
+              class="truncate text-ink-faint"
+              style={{ fontSize: 11, lineHeight: 13 }}
+            >
+              {/* With how many highlights it has (those not found have their pill). */}
+              {placed().length
+                ? `${site()} · ${placed().length} highlight${placed().length === 1 ? "" : "s"}`
+                : site()}
             </Text>
           </View>
-          <If when={native}>
-            <View class="flex-1" />
-          </If>
           <If when={!native}>
             <GlassGroup>
+              <If when={orphans().length}>
+                <View
+                  role="button"
+                  accessibilityLabel="Highlights not found"
+                  testID="highlight-count"
+                  onPress={(e) => showOrphans(e?.pagePosition)}
+                  class="h-[26px] flex-row items-center gap-1.5 rounded-full bg-selected px-2.5 active:opacity-60"
+                >
+                  <Icon name="note" size={14} />
+                  <Text class="text-ink-soft" style={{ fontSize: 13 }}>
+                    {`${orphans().length} not found`}
+                  </Text>
+                </View>
+              </If>
+              <If when={canHighlight()}>
+                <IconButton
+                  name="highlighter"
+                  label="Highlight"
+                  testID="highlight"
+                  color={glyphColors.highlights}
+                  onPress={() => void addHighlight()}
+                />
+              </If>
               <IconButton
                 name={b().favorite ? "starFill" : "star"}
                 label={b().favorite ? "Remove from favorites" : "Add to favorites"}
                 iconClass={b().favorite ? "tint-favorite" : undefined}
-                onPress={() =>
-                  void updateBookmark(b().id, { favorite: !b().favorite }).catch(() => {})
-                }
+                onPress={favorite}
               />
               <If when={canShare()}>
                 <IconButton name="share" label="Share" onPress={() => shareBookmark(b())} />
               </If>
-              <IconButton
-                name="trash"
-                label={inTrash(b()) ? "Delete permanently" : "Delete"}
-                onPress={() =>
-                  void deleteBookmark(b()).then((gone) => {
-                    if (gone) props.onBack();
-                  })
-                }
-              />
               <IconButton
                 name="pencil"
                 label="Edit title, tags and note"
@@ -1125,6 +1376,20 @@ export function Reader(props: {
                 label="Open original"
                 onPress={() => openOriginal(b())}
               />
+              <If when={hasBrowser}>
+                <IconButton
+                  name="compass"
+                  label="Open in browser"
+                  onPress={() => openInBrowser(b().url)}
+                />
+              </If>
+              <IconButton
+                name="trash"
+                label={inTrash(b()) ? "Delete permanently" : "Delete"}
+                onPress={remove}
+              />
+            </GlassGroup>
+            <GlassGroup round>
               <If
                 when={nativeMenus}
                 else={
@@ -1145,6 +1410,342 @@ export function Reader(props: {
               </If>
             </GlassGroup>
           </If>
+        </View>
+        <If when={lostAt()}>
+          {(at) => (
+            <LostPopover
+              lost={orphans()}
+              right={at().right}
+              top={at().top}
+              onKeep={() => lostAt.set(null)}
+              onRemove={() => void removeLost(orphans())}
+            />
+          )}
+        </If>
+      </If>
+    </View>
+  );
+}
+
+const quoted = (h: Highlight) => `“${h.quote.trim()}”`;
+
+/**
+ * The desktops: the highlights the text has lost, in a popover under the
+ * toolbar's "N not found", to keep or remove together. `x`: where the
+ * popover's right edge goes, from the page's left.
+ */
+function LostPopover(props: {
+  lost: Highlight[];
+  right: number;
+  top: number;
+  onKeep: () => void;
+  onRemove: () => void;
+}) {
+  const n = () => props.lost.length;
+  return (
+    <>
+      {/* A press anywhere else closes it, as a popover does. */}
+      <View class="absolute inset-0" onPress={props.onKeep} />
+      <View
+        testID="lost-highlights"
+        role="dialog"
+        accessibilityLabel={`${n()} highlight${n() === 1 ? " isn't" : "s aren't"} in the text`}
+        class="absolute gap-2.5 rounded-[14px] border border-rule bg-card-hover p-4"
+        style={{ top: props.top, right: props.right, width: 340, boxShadow: look().popupShadow }}
+      >
+        <Text class="text-ink" style={{ fontSize: 13, lineHeight: 16, fontWeight: "600" }}>
+          {n() === 1 ? "A highlight isn't in the text" : `${n()} highlights aren't in the text`}
+        </Text>
+        <Text class="-mt-1 text-ink-faint" style={{ fontSize: 12, lineHeight: 16 }}>
+          The page changed since {n() === 1 ? "it was" : "they were"} made.
+        </Text>
+        <Scroll style={{ maxHeight: 320 }} contentClass="gap-2.5">
+          {props.lost.map((h) => (
+            <View class="rounded-md p-2" style={{ backgroundColor: `${look().highlight}59` }}>
+              <Text
+                class="text-ink"
+                style={{ fontFamily: fonts.serif, fontSize: 14, lineHeight: 20 }}
+              >
+                {quoted(h)}
+              </Text>
+            </View>
+          ))}
+        </Scroll>
+        <View class="flex-row justify-end gap-2 pt-0.5">
+          <Pill label="Keep" size="small" quiet onPress={props.onKeep} />
+          <Pill
+            label={n() === 1 ? "Remove it" : "Remove them"}
+            size="small"
+            destructive
+            testID="remove-lost"
+            onPress={props.onRemove}
+          />
+        </View>
+      </View>
+    </>
+  );
+}
+
+/** A card that a swipe to the left takes away (`onRemove` once it's gone). */
+function SwipeAway(props: { children: JSX.Element; onRemove: () => void; label: string }) {
+  const x = createAnimatedValue(0);
+  const width = signal(360);
+  return (
+    <View
+      onLayout={(e) => width.set(e.bounds.size.width)}
+      pan={{ x }}
+      accessibilityActions={[{ name: "delete", label: props.label }]}
+      onAccessibilityAction={(e) => {
+        if (e.actionName === "delete") props.onRemove();
+      }}
+      onPanEnd={(e) => {
+        const at = e.value?.x ?? 0;
+        const heading = at + e.velocity.x * 0.2;
+        if (!e.cancelled && heading < -width() / 3) {
+          void x
+            .timing(-width() - 40, { duration: reduceMotion() ? 0 : 180 })
+            .then(() => props.onRemove());
+        } else void x.spring(0, { velocity: e.velocity.x, stiffness: 420, damping: 38 });
+      }}
+      style={{ transform: [{ translateX: x }] }}
+    >
+      {props.children}
+    </View>
+  );
+}
+
+/**
+ * Phones: the highlights the text has lost, in a sheet: each quote a card
+ * that a swipe removes; Done keeps the rest.
+ */
+function LostSheet(props: {
+  open: boolean;
+  lost: Highlight[];
+  onDone: () => void;
+  onRemove: (h: Highlight) => void;
+}) {
+  const n = () => props.lost.length;
+  return (
+    <Dialog
+      open={props.open && n() > 0}
+      presentation="pageSheet"
+      detents={["medium", "large"]}
+      grabber
+      onOpenChange={(e) => {
+        if (!e.open) props.onDone();
+      }}
+      backdropClass={platform.os === "ios" ? undefined : "bg-black/30"}
+      class={
+        platform.os === "ios"
+          ? "flex-1 bg-paper"
+          : "mt-auto w-full overflow-hidden rounded-t-[28px] bg-paper"
+      }
+      style={platform.os === "ios" ? undefined : { height: "55%" }}
+    >
+      <View testID="lost-highlights" class="flex-row items-center px-4 pt-5 pb-3">
+        <View style={{ width: 76 }} />
+        <Text
+          class="flex-1 text-center text-ink"
+          style={{ fontFamily: fonts.serif, fontSize: 17, fontWeight: "600" }}
+        >
+          {`${n()} Not Found`}
+        </Text>
+        <View style={{ width: 76 }} class="items-end">
+          <View
+            role="button"
+            accessibilityLabel="Done"
+            testID="lost-done"
+            onPress={props.onDone}
+            class="h-10 justify-center rounded-full bg-card px-4 active:opacity-70"
+            style={{ boxShadow: look().glassShadow }}
+          >
+            <Text class="text-stamp" style={{ fontSize: 17, fontWeight: "600" }}>
+              Done
+            </Text>
+          </View>
+        </View>
+      </View>
+      <Scroll class="flex-1" contentClass="gap-3 px-4 pb-10">
+        {props.lost.map((h) => (
+          <SwipeAway label="Remove" onRemove={() => props.onRemove(h)}>
+            <View class="rounded-[20px] bg-card px-5 py-4">
+              <Text
+                class="text-ink"
+                style={{ fontFamily: fonts.serif, fontSize: 18, lineHeight: 26 }}
+              >
+                {quoted(h)}
+              </Text>
+            </View>
+          </SwipeAway>
+        ))}
+        <Text class="px-5 text-ink-faint" style={{ fontSize: 13, lineHeight: 18 }}>
+          The article changed since these were made, so they can't be placed in it. Swipe to remove
+          one.
+        </Text>
+      </Scroll>
+    </Dialog>
+  );
+}
+
+/** Phones: a highlight's card over it, with its quote, Copy and Remove Highlight. */
+function HighlightCard(props: { quote: string; onCopy: () => void; onRemove: () => void }) {
+  const button = (label: string, onPress: () => void, testID: string) => (
+    <View
+      role="button"
+      accessibilityLabel={label}
+      testID={testID}
+      onPress={onPress}
+      class="h-11 items-center justify-center rounded-full bg-paper-deep active:opacity-60"
+    >
+      <Text class="text-stamp" style={{ fontFamily: "system-ui", fontSize: 15 }}>
+        {label}
+      </Text>
+    </View>
+  );
+  return (
+    <View
+      testID="highlight-card"
+      class="gap-3 rounded-[24px] bg-card p-4"
+      style={{ width: 262, boxShadow: look().menuShadow, borderCurve: "continuous" }}
+    >
+      <Text
+        class="px-1 text-ink"
+        // Over the article, which would lend it the reading serif.
+        style={{ fontFamily: "system-ui", fontSize: 16, lineHeight: 21, numberOfLines: 4 }}
+      >
+        {`“${props.quote.trim()}”`}
+      </Text>
+      {button("Copy", props.onCopy, "copy-highlight")}
+      {button("Remove Highlight", props.onRemove, "remove-highlight")}
+    </View>
+  );
+}
+
+/** A capsule of the app's: the accent filled (`primary`), else on the card. */
+function Pill(props: {
+  label: string;
+  onPress: () => void;
+  primary?: boolean;
+  testID?: string;
+  size?: "small" | "regular";
+  /** On a quiet fill (Keep). */
+  quiet?: boolean;
+  /** The label in the accent (Remove), on a quiet fill. */
+  destructive?: boolean;
+}) {
+  const small = props.size === "small";
+  return (
+    <View
+      role="button"
+      accessibilityLabel={props.label}
+      testID={props.testID}
+      onPress={props.onPress}
+      class={`items-center justify-center rounded-full active:opacity-70 ${
+        props.primary
+          ? "bg-stamp"
+          : props.destructive || props.quiet
+            ? "bg-selected"
+            : "border border-rule bg-card"
+      }`}
+      style={{ height: small ? 28 : 36, paddingHorizontal: small ? 14 : 16 }}
+    >
+      <Text
+        class={props.primary ? "text-on-fill" : props.destructive ? "text-stamp" : "text-ink"}
+        style={{ fontSize: small ? 13 : 15, fontWeight: "500" }}
+      >
+        {props.label}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * The reader without text: loading, still being fetched, offline, or a page
+ * lofu couldn't read, which says why and offers to read it again (the
+ * primary action) or to open the original. Centred in the pane.
+ */
+function Unavailable(props: {
+  wide: boolean;
+  status: string;
+  /** The page couldn't be read: it can be tried again. */
+  failed: boolean;
+  reason: string | null;
+  onRetry: () => void;
+  onOriginal: () => void;
+}) {
+  const loading = () => props.status === "Loading…";
+  return (
+    <View
+      class="flex-1 items-center justify-center px-10"
+      style={{ paddingBottom: props.wide ? 40 : 140 }}
+    >
+      <If
+        when={props.failed && !props.wide}
+        else={
+          <View class="items-center gap-4" style={{ maxWidth: 420 }}>
+            <Text
+              class="text-center text-ink-soft"
+              style={
+                props.wide && !loading()
+                  ? { fontFamily: fonts.serif, fontSize: 19, lineHeight: 25, fontWeight: "600" }
+                  : { fontSize: 15, lineHeight: 21 }
+              }
+            >
+              {props.status}
+            </Text>
+            <If when={!loading()}>
+              <View class="flex-row items-center gap-2">
+                <If when={props.failed}>
+                  <Pill
+                    label="Try reading it again"
+                    primary
+                    size="small"
+                    testID="retry"
+                    onPress={props.onRetry}
+                  />
+                </If>
+                <Pill
+                  label="Open original"
+                  size="small"
+                  testID="open-original"
+                  onPress={props.onOriginal}
+                />
+              </View>
+            </If>
+          </View>
+        }
+      >
+        {/* Phones: as the system's "content unavailable" view. */}
+        <View class="items-center">
+          <Image
+            src={unreadableIcon}
+            class="tint-ink-faint"
+            style={{ width: 52, height: 60 }}
+            accessibilityElementsHidden
+          />
+          <Text
+            class="pt-[18px] text-center text-ink"
+            style={{ fontSize: 22, lineHeight: 28, fontWeight: "700" }}
+          >
+            lofu Couldn't Read This Page
+          </Text>
+          <Text class="pt-2 text-center text-ink-soft" style={{ fontSize: 15, lineHeight: 21 }}>
+            {`${props.reason ? `${props.reason}\n\n` : ""}Pages behind a login save in full from the browser extension.`}
+          </Text>
+          <View class="pt-[22px]">
+            <Pill label="Try Reading It Again" primary testID="retry" onPress={props.onRetry} />
+          </View>
+          <View
+            role="button"
+            accessibilityLabel="Open Original"
+            testID="open-original"
+            onPress={props.onOriginal}
+            class="pt-4 active:opacity-60"
+          >
+            <Text class="text-stamp" style={{ fontSize: 15, lineHeight: 20 }}>
+              Open Original
+            </Text>
+          </View>
         </View>
       </If>
     </View>

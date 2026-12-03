@@ -1,9 +1,13 @@
 import {
+  appInfo,
   batch,
+  cleanup,
   effect,
+  Image,
   type InputRef,
   type JSX,
   keyboardFrame,
+  type PressEvent,
   platform,
   Scroll,
   signal,
@@ -14,9 +18,11 @@ import {
 } from "nsh";
 import { AlertDialog, Button, Input, Radio, RadioGroup } from "nsh/base";
 import { isAvailable as desktopApp, Menu } from "nsh/desktop";
+import logo from "../assets/logo.png";
 import { nativeControls, SystemGlassButton } from "../components/native";
-import { ActionButton, ErrorText, FieldLabel, fieldClass, focusRing, Icon } from "../components/ui";
-import { hasBrowser, openWays } from "../lib/actions";
+import { SheetHeader } from "../components/Sheet";
+import { ActionButton, ErrorText, focusRing, Icon, type IconName } from "../components/ui";
+import { hasBrowser, openWays, systemMenu, systemMenus } from "../lib/actions";
 import { api, loadSettings, normalizeServer, saveSettings } from "../lib/api";
 import {
   clearArticles,
@@ -33,21 +39,45 @@ import { onDisk } from "../lib/files";
 import { type TimeFormat, timeOfDay } from "../lib/format";
 import { fonts, look } from "../lib/look";
 import { type OpenIn, prefs, setPrefs, timeFormat } from "../lib/prefs";
+import { signOut } from "../lib/session";
 import { setSites, siteDomain, skipDomains } from "../lib/sites";
-import { bookmarks, offline } from "../lib/store";
+import {
+  bookmarks,
+  collections,
+  countFor,
+  lastSynced,
+  offline,
+  outbox,
+  sync,
+  syncError,
+  syncing,
+} from "../lib/store";
 import { Wordmark } from "./Sidebar";
 
 /**
- * The server address and token. Shown on first launch (full screen), as a
- * dialog on desktops and as a page on phones. Connecting checks both before
- * they're saved, so a typo is caught here rather than as an empty library.
+ * The Mac's system menus: a choice is a pop-up button in its row, as in
+ * System Settings. Elsewhere (the web's dialog) the choices are rows of
+ * their own, the current one checked.
  */
-export function Settings(props: { onDone: () => void; onCancel?: () => void; first?: boolean }) {
+const popUps = desktopApp;
+/** The system's glass buttons, where the Mac has them (`components/native.tsx`). */
+const systemButtons = nativeControls && platform.os === "macos";
+/** The rows' text: the Mac's is smaller, as its controls are. */
+const body = popUps ? 13.5 : 15;
+
+/** Where a token comes from, under the fields that take it. */
+const TOKEN_COMMAND = "bun run stack:token create <name>";
+
+/**
+ * The server address and token, and connecting with them. Connecting checks
+ * both before they're saved, so a typo is caught here rather than as an
+ * empty library.
+ */
+function useConnection(onDone: () => void) {
   const server = signal("");
   const token = signal("");
   const error = signal("");
   const busy = signal(false);
-  let tokenInput: InputRef | null = null;
   /** The saved server and token: Connect has something to do once they're edited. */
   const saved = signal({ server: "", token: "" });
   void loadSettings()
@@ -60,7 +90,7 @@ export function Settings(props: { onDone: () => void; onCancel?: () => void; fir
     )
     .catch((e) => error.set((e as Error).message));
 
-  const connect = async () => {
+  const connect = async (before?: () => void) => {
     if (busy()) return;
     const s = { server: normalizeServer(server()), token: token().trim() };
     if (!/^https?:\/\//.test(s.server)) {
@@ -68,7 +98,7 @@ export function Settings(props: { onDone: () => void; onCancel?: () => void; fir
       return;
     }
     if (!s.token) {
-      error.set("Paste a token from `bun run stack:token create <name>`.");
+      error.set(`Paste a token from “${TOKEN_COMMAND}” on the server.`);
       return;
     }
     busy.set(true);
@@ -76,101 +106,367 @@ export function Settings(props: { onDone: () => void; onCancel?: () => void; fir
     try {
       await api.check(s);
       await saveSettings(s);
-      tokenInput?.blur();
-      props.onDone();
+      before?.();
+      onDone();
     } catch (e) {
       error.set((e as Error).message);
     } finally {
       busy.set(false);
     }
   };
+  const edited = () =>
+    normalizeServer(server()) !== saved().server || token().trim() !== saved().token;
+  return { server, token, error, busy, saved, connect, edited };
+}
 
-  const field = (
-    label: string,
-    id: string,
-    value: () => string,
-    set: (v: string) => void,
-    placeholder: string,
-    masked = false,
-  ) => (
-    <View class="gap-1.5">
-      <FieldLabel text={label} />
-      <Input
-        testID={id}
-        value={value()}
-        placeholder={placeholder}
-        autoCapitalize="none"
-        autoCorrect={false}
-        keyboardType={id === "server" ? "url" : "default"}
-        // Return moves from the address to the token, and connects from there.
-        returnKeyType={id === "server" ? "next" : "go"}
-        ref={(r) => {
-          if (id === "token") tokenInput = r;
-        }}
-        masked={masked}
-        onChange={({ value: v }) => {
-          set(v);
-          error.set("");
-        }}
-        onSubmit={() => (id === "server" ? tokenInput?.focus() : void connect())}
-        class={fieldClass}
-        style={{ height: 40, fontSize: 15, fontFamily: id === "token" ? fonts.mono : undefined }}
-      />
-    </View>
+/** The app's icon, the mascot, on its tile. */
+function Logo(props: { size: number }) {
+  return (
+    <Image
+      src={logo}
+      accessibilityLabel="lofu"
+      style={{
+        width: props.size,
+        height: props.size,
+        borderRadius: props.size * 0.225,
+        borderCurve: "continuous",
+        boxShadow: look().shadow,
+      }}
+    />
   );
+}
+
+/** The Mac's text field: a small bordered box that rings in the stamp when focused. */
+const macFieldClass =
+  "w-full rounded-md border border-rule bg-card px-2 text-ink placeholder:text-ink-faint focus:border-stamp";
+
+/**
+ * Connecting to a server: the whole window on first launch (and after Sign
+ * Out), and the phone's "Change Server or Token…". The Mac centres the
+ * mascot, the name and two fields; a phone has them down its left, the
+ * fields on one card.
+ */
+export function Connect(props: { onDone: () => void; onCancel?: () => void; first?: boolean }) {
+  const c = useConnection(props.onDone);
+  let tokenInput: InputRef | null = null;
+  const touch = !popUps;
 
   // First launch on a small phone: iOS scrolls the field being typed in
   // above the keyboard, and Connect under it stayed behind the keyboard.
   // It's kept in view while the keyboard is up.
   let connectButton: ViewRef | undefined;
   effect(() => {
-    if (props.first && keyboardFrame().height > 0)
-      untracked(() => connectButton?.reveal({ vertical: "nearest" }));
+    if (keyboardFrame().height > 0) untracked(() => connectButton?.reveal({ vertical: "nearest" }));
   });
 
-  const form = (
-    <View class="gap-5">
-      {field(
-        "Server address",
-        "server",
-        server,
-        (v) => server.set(v),
-        "https://homebox.tail1234.ts.net",
-      )}
-      {field("API token", "token", token, (v) => token.set(v), "lofu_…", !props.first)}
-      <If when={error()}>
-        <ErrorText testID="settings-error" text={error()} />
+  const field = (id: "server" | "token", placeholder: string, cls: string, size: number) => (
+    <Input
+      testID={id}
+      accessibilityLabel={id === "server" ? "Server address" : "API token"}
+      value={id === "server" ? c.server() : c.token()}
+      placeholder={placeholder}
+      autoCapitalize="none"
+      autoCorrect={false}
+      keyboardType={id === "server" ? "url" : "default"}
+      // Return moves from the address to the token, and connects from there.
+      returnKeyType={id === "server" ? "next" : "go"}
+      ref={(r) => {
+        if (id === "token") tokenInput = r;
+      }}
+      // The token is a password: never shown, on first launch either.
+      masked={id === "token"}
+      onChange={({ value }) => {
+        (id === "server" ? c.server : c.token).set(value);
+        c.error.set("");
+      }}
+      onSubmit={() =>
+        id === "server" ? tokenInput?.focus() : void c.connect(() => tokenInput?.blur())
+      }
+      class={cls}
+      style={{ height: size, fontSize: touch ? 17 : 13 }}
+    />
+  );
+
+  const connectLabel = () => (c.busy() ? "Connecting…" : "Connect");
+  const ready = () => !!c.server().trim() && !!c.token().trim();
+
+  const phone = () => (
+    <View class="w-full gap-6" style={{ maxWidth: 440 }}>
+      <View class="gap-3">
+        <Logo size={72} />
+        <Wordmark size={44} />
+        <Text
+          class="text-ink-soft"
+          style={{ fontFamily: fonts.serif, fontSize: 19, lineHeight: 26, maxWidth: 270 }}
+        >
+          Read what you save, on your own server.
+        </Text>
+      </View>
+      <View class="gap-2">
+        <Text class="pl-5 text-ink-faint" style={{ fontSize: 15, fontWeight: "600" }}>
+          Your Server
+        </Text>
+        <View class="overflow-hidden rounded-[24px] bg-card" style={{ borderCurve: "continuous" }}>
+          <View class="px-5">
+            {field("server", "https://lofu.example.com", "text-ink placeholder:text-ink-faint", 52)}
+          </View>
+          <View class="mx-5 h-px bg-rule-soft" />
+          <View class="px-5">
+            {field("token", "API token (lofu_…)", "text-ink placeholder:text-ink-faint", 52)}
+          </View>
+        </View>
+        <Text class="px-5 text-ink-faint" style={{ fontSize: 13, lineHeight: 18 }}>
+          Make a token on the server with{" "}
+          <Text style={{ fontFamily: fonts.mono, fontSize: 12 }}>{TOKEN_COMMAND}</Text>.
+          {platform.os === "ios" ? " The share extension uses this login too." : ""}
+        </Text>
+      </View>
+      <If when={c.error()}>
+        <View class="px-5">
+          <ErrorText testID="settings-error" text={c.error()} />
+        </View>
       </If>
-      <View class="flex-row items-center justify-end gap-2">
+      <Button
+        testID="connect"
+        ref={(r) => {
+          connectButton = r;
+        }}
+        accessibilityLabel="Connect"
+        busy={c.busy()}
+        onPress={() => void c.connect(() => tokenInput?.blur())}
+        class={`h-[52px] items-center justify-center rounded-full bg-card active:opacity-60 ${focusRing}`}
+        style={{ borderCurve: "continuous", boxShadow: look().shadow }}
+      >
+        <Text
+          class={ready() && !c.busy() ? "text-stamp" : "text-ink-faint"}
+          style={{ fontSize: 17, fontWeight: "600" }}
+        >
+          {connectLabel()}
+        </Text>
+      </Button>
+    </View>
+  );
+
+  const mac = () => (
+    <View class="w-full items-center" style={{ maxWidth: 360 }}>
+      <Logo size={84} />
+      <Text
+        class="mt-4 text-ink"
+        style={{ fontFamily: fonts.serif, fontSize: 34, fontWeight: "700", lineHeight: 40 }}
+      >
+        lofu
+      </Text>
+      <Text class="mt-3 text-center text-ink-soft" style={{ fontSize: 13, lineHeight: 18 }}>
+        Connect to your lofu server to read your bookmarks here.
+      </Text>
+      <View class="mt-4 w-full gap-2.5">
+        {field("server", "https://lofu.example.com", macFieldClass, 28)}
+        {field("token", "API token (lofu_…)", macFieldClass, 28)}
+        <Text class="text-ink-faint" style={{ fontSize: 11.5, lineHeight: 16 }}>
+          A token comes from <Text style={{ fontFamily: fonts.mono }}>{TOKEN_COMMAND}</Text> on the
+          server.
+        </Text>
+        <If when={c.error()}>
+          <ErrorText testID="settings-error" text={c.error()} />
+        </If>
+      </View>
+      <View class="mt-5 flex-row items-center gap-2">
         <If when={props.onCancel}>
-          <ActionButton variant="cancel" label="Cancel" onPress={() => props.onCancel?.()} />
+          <ActionButton
+            compact
+            variant="cancel"
+            label="Cancel"
+            onPress={() => props.onCancel?.()}
+          />
         </If>
         <ActionButton
+          compact
           testID="connect"
           ref={(r) => {
             connectButton = r;
           }}
-          busy={busy()}
-          label={busy() ? "Connecting…" : "Connect"}
-          onPress={() => void connect()}
+          busy={c.busy()}
+          label={connectLabel()}
+          onPress={() => void c.connect(() => tokenInput?.blur())}
         />
       </View>
     </View>
   );
 
-  const edited = () =>
-    normalizeServer(server()) !== saved().server || token().trim() !== saved().token;
+  return (
+    <View desktop={{ windowDrag: true }} class="flex-1 bg-paper">
+      {/* Scrolls on phones so Connect stays above the keyboard; a tap
+          outside the fields or a drag puts the keyboard away. */}
+      <Scroll
+        class="flex-1"
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+        contentStyle={{
+          flexGrow: 1,
+          alignItems: "center",
+          justifyContent: touch && !props.first ? "flex-start" : "center",
+          paddingHorizontal: touch ? 16 : 24,
+          paddingTop: touch && !props.first ? 40 : 24,
+          paddingBottom: keyboardFrame().height + 24,
+        }}
+      >
+        {touch ? phone() : mac()}
+      </Scroll>
+    </View>
+  );
+}
 
-  /** A field in a row of the Server group. */
-  const rowField = (
-    id: "server" | "token",
-    value: () => string,
-    set: (v: string) => void,
-    placeholder: string,
-  ) => (
+// ---------------------------------------------------------------------------
+// Desktop: Settings' window (the Mac's, ⌘,), a pane per tab.
+// ---------------------------------------------------------------------------
+
+export type SettingsTab = "connection" | "reading" | "offline";
+
+const tabs = (): { id: SettingsTab; label: string; icon: IconName }[] => [
+  { id: "connection", label: "Connection", icon: "server" },
+  { id: "reading", label: "Reading", icon: "book" },
+  ...(onDisk ? [{ id: "offline" as const, label: "Offline", icon: "download" as const }] : []),
+];
+
+/** The window's title: the tab shown, as the Mac's Settings windows have it. */
+export const tabTitle = (t: SettingsTab) => tabs().find((x) => x.id === t)?.label ?? "Settings";
+
+/**
+ * The Mac's Settings, as its apps have them: a row of tabs at the top
+ * (Connection, Reading, Offline), each a pane of grouped rows. Also the
+ * web's and the iPad's dialog, with Done.
+ */
+export function SettingsPanes(props: {
+  tab: () => SettingsTab;
+  onTab: (t: SettingsTab) => void;
+  onReconnect: () => void;
+  /** It's in a dialog (not a window of its own): Done closes it. */
+  onDone?: () => void;
+  /**
+   * A window of its own whose title bar the app draws: the title, over the
+   * tabs, on one band of paper with them (as the design's Settings window).
+   */
+  title?: () => string;
+}) {
+  return (
+    <View class="bg-paper">
+      <If when={props.title}>
+        {(title) => (
+          <View
+            desktop={{ windowDrag: true }}
+            class="items-center justify-center"
+            style={{ height: 28 }}
+          >
+            <Text class="text-ink-soft" style={{ fontSize: 13, fontWeight: "600" }}>
+              {title()()}
+            </Text>
+          </View>
+        )}
+      </If>
+      <View
+        desktop={{ windowDrag: true }}
+        class="flex-row justify-center gap-1 border-b border-rule-soft px-4 pt-1 pb-2"
+      >
+        <Each of={tabs()} key={(t) => t.id}>
+          {(t) => (
+            <Button
+              testID={`settings-tab-${t().id}`}
+              accessibilityLabel={t().label}
+              accessibilityState={{ selected: props.tab() === t().id }}
+              onPress={() => props.onTab(t().id)}
+              class={`items-center gap-0.5 rounded-lg px-2.5 pt-1.5 pb-1 active:opacity-60 ${focusRing} ${
+                props.tab() === t().id ? "bg-selected" : "hover:bg-card-hover"
+              }`}
+              style={{ minWidth: 64 }}
+            >
+              <Icon
+                name={t().icon}
+                size={20}
+                class={props.tab() === t().id ? "tint-ink" : "tint-ink-faint"}
+              />
+              <Text
+                class={props.tab() === t().id ? "text-ink" : "text-ink-faint"}
+                style={{ fontSize: 11.5 }}
+              >
+                {t().label}
+              </Text>
+            </Button>
+          )}
+        </Each>
+      </View>
+      <View class="gap-5 px-6 pt-5 pb-6">
+        {() => {
+          switch (props.tab()) {
+            case "reading":
+              return (
+                <>
+                  <OpeningBookmarks />
+                  <OpenAsPages />
+                  <DatesAndTimes />
+                </>
+              );
+            case "offline":
+              return <OfflineReading />;
+            default:
+              return <ConnectionPane onReconnect={props.onReconnect} />;
+          }
+        }}
+        <If when={props.onDone}>
+          <View class="flex-row justify-end">
+            <GroupButton label="Done" testID="settings-done" onPress={() => props.onDone?.()} />
+          </View>
+        </If>
+      </View>
+    </View>
+  );
+}
+
+/** How long ago `t` was, as a sentence ends it: "2 minutes ago". */
+export function ago(t: number, now = Date.now()) {
+  const s = Math.max(0, Math.round((now - t) / 1000));
+  if (s < 45) return "just now";
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} minute${m === 1 ? "" : "s"} ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} hour${h === 1 ? "" : "s"} ago`;
+  const d = Math.round(h / 24);
+  return `${d} day${d === 1 ? "" : "s"} ago`;
+}
+
+/** The time now, ticking while shown, so "2 minutes ago" stays true. */
+function useNow() {
+  const now = signal(Date.now());
+  const timer = setInterval(() => now.set(Date.now()), 30_000);
+  cleanup(() => clearInterval(timer));
+  return now;
+}
+
+/** The library's size: "906 bookmarks, 5 collections". */
+const librarySize = () => {
+  const n = countFor({ kind: "all" });
+  const c = collections().length;
+  return `${n} bookmark${n === 1 ? "" : "s"}, ${c} collection${c === 1 ? "" : "s"}`;
+};
+
+/** The sync's last word, for the rows that report it. */
+const lastSyncText = (now: number) => {
+  if (syncing()) return "Syncing…";
+  if (offline()) return "Offline";
+  if (syncError()) return syncError();
+  const t = lastSynced();
+  return t ? ago(t, now) : "Not yet";
+};
+
+/** The Mac's Connection pane: the server and token, then the library and its sync. */
+function ConnectionPane(props: { onReconnect: () => void }) {
+  const c = useConnection(props.onReconnect);
+  const now = useNow();
+  let tokenInput: InputRef | null = null;
+  const rowField = (id: "server" | "token", placeholder: string) => (
     <Input
       testID={id}
-      value={value()}
+      accessibilityLabel={id === "server" ? "Address" : "Token"}
+      value={id === "server" ? c.server() : c.token()}
       placeholder={placeholder}
       autoCapitalize="none"
       autoCorrect={false}
@@ -180,124 +476,86 @@ export function Settings(props: { onDone: () => void; onCancel?: () => void; fir
         if (id === "token") tokenInput = r;
       }}
       masked={id === "token"}
-      onChange={({ value: v }) => {
-        set(v);
-        error.set("");
+      onChange={({ value }) => {
+        (id === "server" ? c.server : c.token).set(value);
+        c.error.set("");
       }}
-      onSubmit={() => (id === "server" ? tokenInput?.focus() : void connect())}
-      class="flex-1 rounded-[7px] bg-control px-2.5 text-ink placeholder:text-ink-faint"
-      style={{ height: 28, fontSize: 13.5, fontFamily: id === "token" ? fonts.mono : undefined }}
+      onSubmit={() =>
+        id === "server" ? tokenInput?.focus() : void c.connect(() => tokenInput?.blur())
+      }
+      // Read as a value, right-aligned in its row, until it's clicked into.
+      class="flex-1 rounded-[6px] px-1.5 text-ink placeholder:text-ink-faint focus:bg-control"
+      style={{ height: 26, fontSize: body, textAlign: "right" }}
     />
   );
-
   return (
-    <If
-      when={props.first}
-      else={
-        <View class="gap-5 p-5">
-          <If when={props.onCancel}>
-            <Text class="text-ink" style={{ fontSize: 17, fontWeight: "700" }}>
-              Settings
-            </Text>
-          </If>
-          <Group
-            title="Server"
-            footer={
-              <View class="flex-row items-center gap-3">
-                {/* The Mac's groups go without notes; an error still shows. */}
-                <Text
-                  testID={error() ? "settings-error" : undefined}
-                  class={error() ? "flex-1 text-stamp" : "flex-1 text-ink-soft"}
-                  style={{ fontSize: 12, lineHeight: 16 }}
-                >
-                  {error() || (popUps ? "" : "The lofu server on your network or tailnet.")}
-                </Text>
-                <GroupButton
-                  label={busy() ? "Connecting…" : "Connect"}
-                  testID="connect"
-                  disabled={busy() || !edited()}
-                  onPress={() => void connect()}
-                />
-              </View>
-            }
+    <>
+      <Group title="Server">
+        <Row label="Address" first>
+          {rowField("server", "https://lofu.example.com")}
+        </Row>
+        <Row label="Token">{rowField("token", "lofu_…")}</Row>
+        <View class="flex-row items-center gap-3 border-t border-group-edge px-3.5 py-2">
+          <Text
+            testID={c.error() ? "settings-error" : undefined}
+            class={c.error() ? "flex-1 text-stamp" : "flex-1 text-ink-soft"}
+            style={{ fontSize: 12.5, lineHeight: 17 }}
           >
-            <Row label="Address" first>
-              {rowField("server", server, (v) => server.set(v), "https://homebox.tail1234.ts.net")}
-            </Row>
-            <Row label="API token">{rowField("token", token, (v) => token.set(v), "lofu_…")}</Row>
-          </Group>
-          <OpeningBookmarks />
-          <OpenAsPages />
-          <DatesAndTimes />
-          <If when={onDisk}>
-            <OfflineReading />
-          </If>
-          <If when={props.onCancel}>
-            <View class="flex-row justify-end">
-              <GroupButton label="Done" testID="settings-done" onPress={() => props.onCancel?.()} />
-            </View>
-          </If>
+            {c.error() || "The lofu server on your network or tailnet."}
+          </Text>
+          <GroupButton
+            label={c.busy() ? "Connecting…" : "Connect"}
+            testID="connect"
+            disabled={c.busy() || !c.edited()}
+            onPress={() => void c.connect(() => tokenInput?.blur())}
+          />
         </View>
-      }
-    >
-      <View desktop={{ windowDrag: true }} class="flex-1 bg-paper">
-        {/* Scrolls on phones so Connect stays above the keyboard; a tap
-            outside the fields or a drag puts the keyboard away. */}
-        <Scroll
-          class="flex-1"
-          keyboardDismissMode="on-drag"
-          keyboardShouldPersistTaps="handled"
-          contentStyle={{
-            flexGrow: 1,
-            alignItems: "center",
-            justifyContent: "center",
-            paddingHorizontal: 24,
-            paddingTop: 24,
-            paddingBottom: keyboardFrame().height + 24,
-          }}
-        >
-          <View class="w-full gap-8" style={{ maxWidth: 400 }}>
-            <View class="gap-2">
-              <Wordmark size={44} />
-              <Text class="text-ink-soft" style={{ fontSize: 15.5, lineHeight: 22 }}>
-                Your bookmarks and reading, from your own server: the lofu server on your network or
-                tailnet.
-              </Text>
-            </View>
-            {form}
-          </View>
-        </Scroll>
-      </View>
-    </If>
+      </Group>
+      <Group>
+        <Row label="Library" first>
+          <Value testID="settings-library">{librarySize()}</Value>
+        </Row>
+        <Row label="Waiting to send">
+          <Value testID="settings-waiting">{String(outbox().length)}</Value>
+        </Row>
+        <Row label="Last synced">
+          <Value testID="settings-synced">{lastSyncText(now())}</Value>
+        </Row>
+        <View class="flex-row items-center justify-between border-t border-group-edge px-3.5 py-2">
+          <GroupButton
+            label="Sync Now"
+            testID="settings-sync"
+            disabled={syncing()}
+            onPress={() => void sync()}
+          />
+          <GroupButton
+            label="Sign Out…"
+            testID="settings-sign-out"
+            onPress={() => void signOut()}
+          />
+        </View>
+      </Group>
+    </>
   );
 }
 
-/**
- * The Mac's system menus: a choice is a pop-up button in its row, as in
- * System Settings. Elsewhere (phones, the web) the choices are rows of
- * their own, the current one checked.
- */
-const popUps = desktopApp;
-/** The system's glass buttons, where the Mac has them (`components/native.tsx`). */
-const systemButtons = nativeControls && platform.os === "macos";
-/** The rows' text: the Mac's is smaller, as its controls are. */
-const body = popUps ? 13.5 : 15;
-
-/** A titled group of rows on a rounded panel, with a note or buttons under it. */
-function Group(props: { title: string; footer?: JSX.Element; children: JSX.Element }) {
+/** A titled group of rows on a rounded panel, with a note under it. */
+function Group(props: { title?: string; footer?: JSX.Element; children: JSX.Element }) {
   return (
     <View class="gap-1.5">
-      <Text class="pl-1 text-ink-soft" style={{ fontSize: 12.5, fontWeight: "600" }}>
-        {props.title}
-      </Text>
+      <If when={props.title}>
+        <Text class="pl-2.5 text-ink" style={{ fontSize: 13, fontWeight: "600" }}>
+          {props.title}
+        </Text>
+      </If>
       <View
-        class="overflow-hidden rounded-[12px] border border-group-edge bg-group-fill"
+        class="overflow-hidden rounded-[10px] border border-group-edge bg-group-fill"
         style={{ borderCurve: "continuous" }}
       >
         {props.children}
       </View>
       <If when={props.footer}>
-        <View style={{ paddingHorizontal: 4, paddingTop: 2 }}>{props.footer}</View>
+        <View style={{ paddingHorizontal: 10, paddingTop: 2 }}>{props.footer}</View>
       </If>
     </View>
   );
@@ -312,12 +570,21 @@ function Note(props: { children: string }) {
   );
 }
 
+/** A row's value: plain, muted text on its right. */
+function Value(props: { children: string; testID?: string }) {
+  return (
+    <Text testID={props.testID} class="truncate text-ink-soft" style={{ fontSize: body }}>
+      {props.children}
+    </Text>
+  );
+}
+
 /** A row of a group: its name on the left, its control on the right. */
 function Row(props: { label: string; first?: boolean; children: JSX.Element }) {
   return (
     <View
       class={`flex-row items-center gap-3 border-group-edge px-3.5 ${props.first ? "" : "border-t"}`}
-      style={{ minHeight: 44 }}
+      style={{ minHeight: 37 }}
     >
       <Text class="text-ink" style={{ fontSize: body, minWidth: 72 }}>
         {props.label}
@@ -363,8 +630,8 @@ function GroupButton(props: {
 type Option<T extends string> = { value: T; label: string; short?: string };
 
 /**
- * One of a few choices. On the Mac, a pop-up button whose system menu has
- * them all, the current one checked; elsewhere, a row each (`Choices`).
+ * One of a few choices: a pop-up button whose system menu has them all, the
+ * current one checked (the Mac); the web's dialog has a row each (`Choices`).
  */
 function PopUp<T extends string>(props: {
   testID: string;
@@ -403,7 +670,7 @@ function PopUp<T extends string>(props: {
   );
 }
 
-/** The choices as rows of their group, the current one checked (phones, the web). */
+/** The choices as rows of their group, the current one checked (the web's dialog). */
 function Choices<T extends string>(props: {
   /** What screen readers call the set. */
   label: string;
@@ -439,16 +706,21 @@ function Choices<T extends string>(props: {
   );
 }
 
-/** What a tap on a bookmark opens (`openBookmark`); its menu offers the others. */
-function OpeningBookmarks() {
+/** What a tap on a bookmark opens: the long names (the Mac's menu) and the short (a phone's row). */
+const openInOptions = (): Option<OpenIn>[] => {
   const label: Record<OpenIn, string> = {
     reader: "Reader, with highlights",
     app: hasBrowser ? "Original page, in lofu" : "Original page, in a new tab",
     browser: "Original page, in your browser",
   };
-  const options = () => openWays().map((w) => ({ value: w.id, label: label[w.id] }));
+  return openWays().map((w) => ({ value: w.id, label: label[w.id], short: w.short }));
+};
+const setOpenIn = (v: OpenIn) => setPrefs({ openIn: v });
+
+/** What a tap on a bookmark opens (`openBookmark`); its menu offers the others. */
+function OpeningBookmarks() {
   const value = () => prefs().openIn;
-  const set = (v: OpenIn) => setPrefs({ openIn: v });
+  const options = () => openInOptions().map((o) => ({ ...o, short: undefined }));
   return (
     <Group
       title="Opening bookmarks"
@@ -460,28 +732,30 @@ function OpeningBookmarks() {
         when={popUps}
         else={
           <Choices
-            label="Open in"
+            label="Open bookmarks in"
             id={(v) => `open-in-${v}`}
             options={options}
             value={value}
-            onChange={set}
+            onChange={setOpenIn}
           />
         }
       >
-        <Row label="Open in" first>
-          <PopUp testID="open-in" label="Open in" options={options} value={value} onChange={set} />
+        <Row label="Open bookmarks in" first>
+          <PopUp
+            testID="open-in"
+            label="Open bookmarks in"
+            options={options}
+            value={value}
+            onChange={setOpenIn}
+          />
         </Row>
       </If>
     </Group>
   );
 }
 
-/**
- * Sites whose bookmarks open as the page itself, with no reader: the server
- * doesn't read them (`lib/sites.ts`). A row each, with a button that takes
- * it off; a field under them adds one.
- */
-function OpenAsPages() {
+/** Adding and taking off the sites whose bookmarks open as the page itself (`lib/sites.ts`). */
+function useSites() {
   const draft = signal("");
   const error = signal("");
   const busy = signal(false);
@@ -508,88 +782,104 @@ function OpenAsPages() {
     if (skipDomains().includes(site) || (await save([...skipDomains(), site]))) draft.set("");
   };
   const remove = (site: string) => void save(skipDomains().filter((d) => d !== site));
+  return { draft, error, busy, add, remove };
+}
 
+/** A round − that takes a site off the list. */
+function RemoveSite(props: { site: string; disabled: boolean; onPress: () => void }) {
+  return (
+    <View
+      role="button"
+      testID={`sites-remove-${props.site}`}
+      accessibilityLabel={`Remove ${props.site}`}
+      disabled={props.disabled}
+      onPress={props.onPress}
+      class={`h-5 w-5 items-center justify-center rounded-full border border-ink-faint active:opacity-60 ${focusRing}`}
+    >
+      <Icon name="minus" size={10} />
+    </View>
+  );
+}
+
+/**
+ * Sites whose bookmarks open as the page itself, with no reader: the server
+ * doesn't read them. A row each, with a button that takes it off, and a last
+ * row that adds one.
+ */
+function OpenAsPages() {
+  const s = useSites();
   return (
     <Group
       title="Open as web pages"
       footer={
-        <View class="flex-row items-center gap-3">
-          <Text
-            testID={error() ? "sites-error" : undefined}
-            class={error() ? "flex-1 text-stamp" : "flex-1 text-ink-soft"}
-            style={{ fontSize: 12, lineHeight: 16 }}
-          >
-            {error() ||
-              "Bookmarks from these sites open as the page itself. The server doesn't read them."}
-          </Text>
-          <GroupButton
-            label="Add Site"
-            testID="sites-add"
-            disabled={busy() || !draft().trim()}
-            onPress={() => void add()}
-          />
-        </View>
+        <Text
+          testID={s.error() ? "sites-error" : undefined}
+          class={s.error() ? "text-stamp" : "text-ink-soft"}
+          style={{ fontSize: 12, lineHeight: 16 }}
+        >
+          {s.error() ||
+            "Bookmarks from these sites open as the page itself. The server doesn't read them."}
+        </Text>
       }
     >
       <Each of={skipDomains()} key={(d) => d}>
         {(site, i) => (
           <Row label={site()} first={i() === 0}>
-            <View
-              role="button"
-              testID={`sites-remove-${site()}`}
-              accessibilityLabel={`Remove ${site()}`}
-              disabled={busy()}
-              onPress={() => remove(site())}
-              class={`h-5 w-5 items-center justify-center rounded-full bg-control active:opacity-60 ${focusRing}`}
-            >
-              <Icon name="minus" size={11} />
-            </View>
+            <RemoveSite site={site()} disabled={s.busy()} onPress={() => s.remove(site())} />
           </Row>
         )}
       </Each>
-      <View
-        class={`flex-row items-center border-group-edge px-3.5 ${skipDomains().length ? "border-t" : ""}`}
-        style={{ minHeight: 44 }}
-      >
-        <Input
-          testID="sites-new"
-          value={draft()}
-          placeholder="example.com"
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="url"
-          returnKeyType="done"
-          onChange={({ value }) => {
-            draft.set(value);
-            error.set("");
-          }}
-          onSubmit={() => void add()}
-          class="flex-1 rounded-[7px] bg-control px-2.5 text-ink placeholder:text-ink-faint"
-          style={{ height: popUps ? 28 : 34, fontSize: body }}
-        />
-      </View>
+      <Row label="Add a site" first={!skipDomains().length}>
+        <View class="flex-1 flex-row items-center justify-end gap-2">
+          <Input
+            testID="sites-new"
+            value={s.draft()}
+            placeholder="example.com"
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="url"
+            returnKeyType="done"
+            onChange={({ value }) => {
+              s.draft.set(value);
+              s.error.set("");
+            }}
+            onSubmit={() => void s.add()}
+            class="flex-1 rounded-[6px] px-1.5 text-ink placeholder:text-ink-faint focus:bg-control"
+            style={{ height: 26, fontSize: body, textAlign: "right" }}
+          />
+          <GroupButton
+            label="Add"
+            testID="sites-add"
+            disabled={s.busy() || !s.draft().trim()}
+            onPress={() => void s.add()}
+          />
+        </View>
+      </Row>
     </Group>
   );
 }
 
-/**
- * The clock of the times shown (a bookmark saved today, a recent search):
- * the system's, or one of its own. Each choice shows a time on it.
- */
-function DatesAndTimes() {
+/** The clock of the times shown, each choice with a time on it. */
+const timeOptions = (): Option<TimeFormat>[] => {
   const sample = new Date(2000, 0, 1, 15, 43);
   const names: [TimeFormat, string][] = [
     ["system", "System"],
     ["12h", "12-hour"],
     ["24h", "24-hour"],
   ];
-  const options = () =>
-    names.map(([value, name]) => ({
-      value,
-      label: `${name} (${timeOfDay(sample, value)})`,
-      short: name,
-    }));
-  const set = (v: TimeFormat) => setPrefs({ timeFormat: v });
+  return names.map(([value, name]) => ({
+    value,
+    label: `${name} (${timeOfDay(sample, value)})`,
+    short: name,
+  }));
+};
+const setTimeFormat = (v: TimeFormat) => setPrefs({ timeFormat: v });
+
+/**
+ * The clock of the times shown (a bookmark saved today, a recent search):
+ * the system's, or one of its own.
+ */
+function DatesAndTimes() {
   return (
     <Group title="Dates and times">
       <If
@@ -598,9 +888,9 @@ function DatesAndTimes() {
           <Choices
             label="Time format"
             id={(v) => `time-format-${v}`}
-            options={options}
+            options={timeOptions}
             value={timeFormat}
-            onChange={set}
+            onChange={setTimeFormat}
           />
         }
       >
@@ -608,9 +898,9 @@ function DatesAndTimes() {
           <PopUp
             testID="time-format"
             label="Time format"
-            options={options}
+            options={timeOptions}
             value={timeFormat}
-            onChange={set}
+            onChange={setTimeFormat}
           />
         </Row>
       </If>
@@ -624,9 +914,9 @@ const megabytes = (n: number) =>
 /**
  * What is kept on the device for reading offline (`lib/articles.ts`): which
  * articles are fetched ahead, how many are here and the room they take,
- * and buttons to fetch them now (before a flight) or let them go.
+ * and fetching them now (before a flight) or letting them go.
  */
-function OfflineReading() {
+function useOffline() {
   const bytes = signal(0);
   // Measured again as articles come and go.
   effect(() => {
@@ -634,19 +924,18 @@ function OfflineReading() {
     if (downloading()) return;
     untracked(() => void keptBytes().then((n) => bytes.set(n)));
   });
-
+  const here = platform.os === "macos" ? "this Mac" : "this device";
   const status = () => {
     const d = downloading();
     if (d) return `Downloading ${d.done} of ${d.total}…`;
     const n = keptCount();
     if (!n) return "No articles yet";
-    return `${n} article${n === 1 ? "" : "s"} · ${megabytes(bytes())}`;
+    return `${n} article${n === 1 ? "" : "s"}, ${megabytes(bytes())}`;
   };
-
   const remove = async () => {
     const n = keptCount();
     const { action } = await AlertDialog.show({
-      title: `Remove ${n} article${n === 1 ? "" : "s"} from this device?`,
+      title: `Remove ${n} article${n === 1 ? "" : "s"} from ${here}?`,
       description:
         keepMode() === "opened"
           ? "They're downloaded again when you open them."
@@ -658,38 +947,26 @@ function OfflineReading() {
     });
     if (action === "remove") await clearArticles();
   };
-
-  const options = () => keepModes.map((m) => ({ value: m.mode, label: m.label }));
+  const options = (): Option<KeepMode>[] =>
+    keepModes.map((m) => ({ value: m.mode, label: m.label }));
   const set = (mode: KeepMode) => {
     setKeepMode(mode);
     void prefetchArticles(bookmarks());
   };
-  const here = platform.os === "macos" ? "this Mac" : "this device";
+  const canDownload = () => !downloading() && !offline() && keepMode() !== "opened";
+  const download = () => void prefetchArticles(bookmarks(), true);
+  return { bytes, here, status, remove, options, set, canDownload, download };
+}
 
+function OfflineReading() {
+  const o = useOffline();
   return (
     <Group
       title="Reading offline"
       footer={
-        <View class="gap-3">
-          <If when={!popUps}>
-            <Note>Every article you open is kept here, with its pictures.</Note>
-          </If>
-          <View class="flex-row flex-wrap justify-end gap-2">
-            <GroupButton
-              label={`Remove from ${here === "this Mac" ? "This Mac" : "This Device"}…`}
-              testID="offline-remove"
-              destructive
-              disabled={!!downloading() || keptCount() === 0}
-              onPress={() => void remove()}
-            />
-            <GroupButton
-              label="Download Now"
-              testID="offline-download"
-              disabled={!!downloading() || offline() || keepMode() === "opened"}
-              onPress={() => void prefetchArticles(bookmarks(), true)}
-            />
-          </View>
-        </View>
+        <Note>
+          Articles you open are kept too, with their pictures, so they open without the server.
+        </Note>
       }
     >
       <If
@@ -698,9 +975,9 @@ function OfflineReading() {
           <Choices
             label="Download ahead"
             id={(v) => `keep-${v}`}
-            options={options}
+            options={o.options}
             value={keepMode}
-            onChange={set}
+            onChange={o.set}
           />
         }
       >
@@ -708,17 +985,418 @@ function OfflineReading() {
           <PopUp
             testID="keep"
             label="Download ahead"
-            options={options}
+            options={o.options}
             value={keepMode}
-            onChange={set}
+            onChange={o.set}
           />
         </Row>
       </If>
-      <Row label={`On ${here}`}>
-        <Text testID="offline-status" class="text-ink-soft" style={{ fontSize: body }}>
-          {status()}
-        </Text>
+      <Row label={`On ${o.here}`}>
+        <Value testID="offline-status">{o.status()}</Value>
       </Row>
+      <View class="flex-row items-center justify-between border-t border-group-edge px-3.5 py-2">
+        <GroupButton
+          label="Download Now"
+          testID="offline-download"
+          disabled={!o.canDownload()}
+          onPress={o.download}
+        />
+        <GroupButton
+          label={`Remove from ${o.here === "this Mac" ? "This Mac" : "This Device"}…`}
+          testID="offline-remove"
+          disabled={!!downloading() || keptCount() === 0}
+          onPress={() => void o.remove()}
+        />
+      </View>
     </Group>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Phones: Settings as a sheet, with Done, and pages of its own.
+// ---------------------------------------------------------------------------
+
+/**
+ * Asks for one of a few choices: the system's menu from the row on iOS, an
+ * action sheet elsewhere. Resolves with the one chosen, or null.
+ */
+async function choose<T extends string>(
+  title: string,
+  options: Option<T>[],
+  value: T,
+  at?: { x: number; y: number },
+): Promise<T | null> {
+  if (systemMenus) {
+    const id = await systemMenu(
+      title,
+      options.map((o) => ({ id: o.value, title: o.label, checked: o.value === value })),
+      at,
+    );
+    return (id as T | null) ?? null;
+  }
+  const { action } = await AlertDialog.show({
+    title,
+    presentation: platform.os === "web" ? "alert" : "actionSheet",
+    closeOnBackdropPress: true,
+    closeOnEscape: true,
+    actions: [
+      ...options.map((o) => ({ id: o.value as string, label: o.label })),
+      { id: "cancel", label: "Cancel", role: "cancel" as const },
+    ],
+  });
+  return action == null || action === "cancel" ? null : (action as T);
+}
+
+/** A section of the phone's Settings: its heading, its card of rows and a note. */
+function Section(props: { title?: string; note?: string; children: JSX.Element }) {
+  return (
+    <View class="gap-2">
+      <If when={props.title}>
+        <Text class="pl-5 text-ink-faint" style={{ fontSize: 15, fontWeight: "600" }}>
+          {props.title}
+        </Text>
+      </If>
+      <View
+        class="overflow-hidden rounded-[24px] bg-card px-5"
+        style={{ borderCurve: "continuous" }}
+      >
+        {props.children}
+      </View>
+      <If when={props.note}>
+        <Text class="px-5 text-ink-faint" style={{ fontSize: 13, lineHeight: 18 }}>
+          {props.note}
+        </Text>
+      </If>
+    </View>
+  );
+}
+
+/** A row of the phone's card: a name, a value, a choice or an action. */
+function PhoneRow(props: {
+  label: string;
+  first?: boolean;
+  value?: string;
+  /** An action: the label in the stamp, the row a button. */
+  action?: boolean;
+  /** A pop-up: the value in the stamp with its arrows, a menu on press. */
+  popUp?: boolean;
+  /** Goes to a page of its own: a chevron. */
+  chevron?: boolean;
+  /** Centred, small and faint: the sync's last word. */
+  caption?: boolean;
+  disabled?: boolean;
+  testID?: string;
+  onPress?: (e?: PressEvent) => void;
+}) {
+  const labelClass = () =>
+    props.disabled ? "text-ink-faint" : props.action ? "text-stamp" : "text-ink";
+  const content = () => (
+    <>
+      <Text
+        class={props.caption ? "flex-1 text-center text-ink-faint" : `flex-1 ${labelClass()}`}
+        style={{ fontSize: props.caption ? 13 : 17 }}
+      >
+        {props.label}
+      </Text>
+      <If when={props.value !== undefined}>
+        <Text
+          class={`shrink truncate ${props.popUp ? "text-stamp" : "text-ink-faint"}`}
+          style={{ fontSize: 17, maxWidth: 230 }}
+        >
+          {props.value}
+        </Text>
+      </If>
+      <If when={props.popUp}>
+        <Icon name="upDown" size={12} class="tint-stamp" />
+      </If>
+      <If when={props.chevron}>
+        <Icon name="chevron" size={13} class="tint-ink-faint" />
+      </If>
+    </>
+  );
+  const cls = () =>
+    `flex-row items-center gap-1.5 ${props.first ? "" : "border-t border-rule-soft"}`;
+  return (
+    <If
+      when={props.onPress}
+      else={
+        <View class={cls()} style={{ minHeight: props.caption ? 46 : 53 }}>
+          {content()}
+        </View>
+      }
+    >
+      <View
+        role="button"
+        testID={props.testID}
+        accessibilityLabel={props.value ? `${props.label}: ${props.value}` : props.label}
+        accessibilityState={{ disabled: !!props.disabled }}
+        disabled={props.disabled}
+        onPress={(e) => props.onPress?.(e)}
+        class={`${cls()} active:opacity-60 ${focusRing}`}
+        style={{ minHeight: 53 }}
+      >
+        {content()}
+      </View>
+    </If>
+  );
+}
+
+type PhonePage = "main" | "sites" | "connection";
+
+/**
+ * A phone's Settings, in a sheet: Connection (the server, Sync Now, Sign
+ * Out), Reading (how bookmarks open, the clock, the sites opened as pages),
+ * Offline Reading and the app's version. Changing the server or token, and
+ * the sites, are pages of the sheet's own.
+ */
+export function PhoneSettings(props: { onClose: () => void; onReconnect: () => void }) {
+  const page = signal<PhonePage>("main");
+  return (
+    <View class="flex-1 bg-paper">
+      {() => {
+        switch (page()) {
+          case "connection":
+            return (
+              <>
+                <SheetHeader title="Connection" onCancel={() => page.set("main")} />
+                <Connect
+                  onCancel={() => page.set("main")}
+                  onDone={() => {
+                    props.onClose();
+                    props.onReconnect();
+                  }}
+                />
+              </>
+            );
+          case "sites":
+            return (
+              <>
+                <SheetHeader title="Open as Web Pages" onBack={() => page.set("main")} />
+                <PhoneSites />
+              </>
+            );
+          default:
+            return (
+              <>
+                <SheetHeader
+                  title="Settings"
+                  confirm={{
+                    label: "Done",
+                    tinted: true,
+                    testID: "settings-done",
+                    onPress: props.onClose,
+                  }}
+                />
+                <PhoneSettingsMain onPage={(p) => page.set(p)} onSignedOut={props.onClose} />
+              </>
+            );
+        }
+      }}
+    </View>
+  );
+}
+
+function PhoneSettingsMain(props: { onPage: (p: PhonePage) => void; onSignedOut: () => void }) {
+  const login = signal({ server: "", token: "" });
+  void loadSettings()
+    .then((s) => login.set(s))
+    .catch(() => {});
+  const now = useNow();
+  const off = onDisk ? useOffline() : null;
+  const at = (e?: PressEvent) => e?.pagePosition;
+  const shown = <T extends string>(opts: Option<T>[], v: T) => {
+    const o = opts.find((x) => x.value === v);
+    return o?.short ?? o?.label ?? "";
+  };
+  const synced = () => {
+    const text = lastSyncText(now());
+    return lastSynced() && !syncing() && !offline() && !syncError() ? `Synced ${text}` : text;
+  };
+  return (
+    <Scroll class="flex-1" contentStyle={{ paddingHorizontal: 16, paddingBottom: 40 }}>
+      <View class="gap-6 pt-2">
+        <Section title="Connection">
+          <PhoneRow first label="Server" value={login().server.replace(/^https?:\/\//, "")} />
+          <PhoneRow label="Token" value={login().token ? `${login().token.slice(0, 9)}…` : ""} />
+          <PhoneRow
+            action
+            label="Change Server or Token…"
+            testID="settings-change-connection"
+            onPress={() => props.onPage("connection")}
+          />
+          <PhoneRow
+            action
+            label={syncing() ? "Syncing…" : "Sync Now"}
+            testID="settings-sync"
+            disabled={syncing()}
+            onPress={() => void sync()}
+          />
+          <PhoneRow caption label={synced()} />
+          <PhoneRow
+            action
+            label="Sign Out"
+            testID="settings-sign-out"
+            onPress={() =>
+              void signOut().then((out) => {
+                if (out) props.onSignedOut();
+              })
+            }
+          />
+        </Section>
+        <Section title="Reading">
+          <PhoneRow
+            first
+            popUp
+            label="Open bookmarks in"
+            testID="open-in"
+            value={shown(openInOptions(), prefs().openIn)}
+            onPress={(e) =>
+              void choose("Open bookmarks in", openInOptions(), prefs().openIn, at(e)).then(
+                (v) => v && setOpenIn(v),
+              )
+            }
+          />
+          <PhoneRow
+            popUp
+            label="Time format"
+            testID="time-format"
+            value={shown(timeOptions(), timeFormat())}
+            onPress={(e) =>
+              void choose("Time format", timeOptions(), timeFormat(), at(e)).then(
+                (v) => v && setTimeFormat(v),
+              )
+            }
+          />
+          <PhoneRow
+            chevron
+            label="Open as web pages"
+            testID="settings-sites"
+            value={String(skipDomains().length)}
+            onPress={() => props.onPage("sites")}
+          />
+        </Section>
+        <If when={off}>
+          {(o) => (
+            <Section
+              title="Offline Reading"
+              note="Articles you open are always kept. Pictures are kept beside them."
+            >
+              <PhoneRow
+                first
+                popUp
+                label="Keep"
+                testID="keep"
+                value={shown(o().options(), keepMode())}
+                onPress={(e) =>
+                  void choose("Keep", o().options(), keepMode(), at(e)).then((v) => v && o().set(v))
+                }
+              />
+              <PhoneRow
+                label="Articles kept"
+                value={downloading() ? o().status() : String(keptCount())}
+              />
+              <PhoneRow label="Space used" value={megabytes(o().bytes())} />
+              <PhoneRow
+                action
+                label="Download Now"
+                testID="offline-download"
+                disabled={!o().canDownload()}
+                onPress={o().download}
+              />
+              <PhoneRow
+                action
+                label="Clear Cache"
+                testID="offline-remove"
+                disabled={!!downloading() || keptCount() === 0}
+                onPress={() => void o().remove()}
+              />
+            </Section>
+          )}
+        </If>
+        <Section>
+          <PhoneRow first label="Version" value={appInfo().version ?? ""} />
+        </Section>
+      </View>
+    </Scroll>
+  );
+}
+
+/** The phone's page of sites opened as pages: a field that adds one, then the list. */
+function PhoneSites() {
+  const s = useSites();
+  return (
+    <Scroll
+      class="flex-1"
+      keyboardShouldPersistTaps="handled"
+      contentStyle={{ paddingHorizontal: 16, paddingBottom: 40 }}
+    >
+      <View class="gap-6 pt-2">
+        <View class="gap-2">
+          <View
+            class="flex-row items-center rounded-[24px] bg-card px-5"
+            style={{ borderCurve: "continuous", minHeight: 52 }}
+          >
+            <Input
+              testID="sites-new"
+              value={s.draft()}
+              placeholder="example.com"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              returnKeyType="done"
+              onChange={({ value }) => {
+                s.draft.set(value);
+                s.error.set("");
+              }}
+              onSubmit={() => void s.add()}
+              class="flex-1 text-ink placeholder:text-ink-faint"
+              style={{ height: 52, fontSize: 17 }}
+            />
+            <Button
+              testID="sites-add"
+              accessibilityLabel="Add"
+              disabled={s.busy() || !s.draft().trim()}
+              onPress={() => void s.add()}
+              class={`h-11 justify-center pl-3 active:opacity-60 ${focusRing}`}
+            >
+              <Text
+                class={s.draft().trim() && !s.busy() ? "text-stamp" : "text-ink-faint"}
+                style={{ fontSize: 17 }}
+              >
+                Add
+              </Text>
+            </Button>
+          </View>
+          <Text
+            testID={s.error() ? "sites-error" : undefined}
+            class={`px-5 ${s.error() ? "text-stamp" : "text-ink-faint"}`}
+            style={{ fontSize: 13, lineHeight: 18 }}
+          >
+            {s.error() ||
+              "Their bookmarks open as the page in the app, and the server doesn't read them. A site taken off the list is read again."}
+          </Text>
+        </View>
+        <If when={skipDomains().length}>
+          <View
+            class="overflow-hidden rounded-[24px] bg-card px-5"
+            style={{ borderCurve: "continuous" }}
+          >
+            <Each of={skipDomains()} key={(d) => d}>
+              {(site, i) => (
+                <View
+                  class={`flex-row items-center gap-3 ${i() === 0 ? "" : "border-t border-rule-soft"}`}
+                  style={{ minHeight: 53 }}
+                >
+                  <Text class="flex-1 truncate text-ink" style={{ fontSize: 17 }}>
+                    {site()}
+                  </Text>
+                  <RemoveSite site={site()} disabled={s.busy()} onPress={() => s.remove(site())} />
+                </View>
+              )}
+            </Each>
+          </View>
+        </If>
+      </View>
+    </Scroll>
   );
 }

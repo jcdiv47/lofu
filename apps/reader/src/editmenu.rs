@@ -7,7 +7,8 @@
 //! The text views inside the editor's view are given a subclass of their own
 //! (as KVO does: same instance size, one method more) that answers
 //! `editMenuInteraction:menuForConfiguration:suggestedActions:` with the
-//! app's item first, then what UIKit suggested. Other text views keep their
+//! app's item after UIKit's first suggested group (Copy), before the rest
+//! (Look Up, Share). Other text views keep their
 //! class, so their menus are untouched.
 //!
 //! A chosen item comes back as the editor's label through `next`, which the
@@ -223,7 +224,35 @@ mod ios {
                     identifier: Option::<&NSString>::None,
                     handler: &*handler
                 ];
-                children.insert(0, action);
+                // Right after Copy, before Select All, Look Up and the rest,
+                // as the design has it: in the system's standard-edit group,
+                // which comes first.
+                let group = children.first().filter(|first| {
+                    let is_menu: bool = msg_send![&***first, isKindOfClass: class!(UIMenu)];
+                    is_menu
+                });
+                if let Some(group) = group {
+                    let inner: Retained<NSArray<AnyObject>> = msg_send![&**group, children];
+                    let mut inner = inner.to_vec();
+                    // After Copy (the group starts with Cut, hidden over text
+                    // that can't be edited).
+                    let copy = inner.iter().position(|item| {
+                        let command: bool = msg_send![&**item, isKindOfClass: class!(UICommand)];
+                        command && {
+                            let action: Sel = msg_send![&**item, action];
+                            action == sel!(copy:)
+                        }
+                    });
+                    let at = copy.map_or(inner.len().min(1), |i| i + 1);
+                    inner.insert(at, action);
+                    let inner = NSArray::from_retained_slice(&inner);
+                    let replaced: Retained<AnyObject> =
+                        msg_send![&**group, menuByReplacingChildren: &*inner];
+                    children[0] = replaced;
+                } else {
+                    let at = children.len().min(1);
+                    children.insert(at, action);
+                }
             }
             let children = NSArray::from_retained_slice(&children);
             let menu: Retained<AnyObject> =

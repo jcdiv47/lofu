@@ -95,8 +95,16 @@ mod mac {
             if key.is_some() {
                 return key;
             }
-            let windows: Retained<AnyObject> = msg_send![&*app, windows];
-            msg_send![&*windows, firstObject]
+            // Started in the background (no main or key window yet), the
+            // app's window is the first one on screen: AppKit lists hidden
+            // helper windows too.
+            let windows: Retained<objc2_foundation::NSArray<AnyObject>> =
+                msg_send![&*app, windows];
+            let visible = windows.iter().find(|w| {
+                let shown: bool = msg_send![&**w, isVisible];
+                shown
+            });
+            visible.or_else(|| windows.iter().next())
         }
     }
 

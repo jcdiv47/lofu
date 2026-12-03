@@ -22,7 +22,7 @@ import {
   Icon,
   type IconName,
   RoundGlassButton,
-  SyncStatus,
+  SyncCaption,
   TopEdge,
 } from "../components/ui";
 import {
@@ -32,7 +32,7 @@ import {
   systemMenu,
   systemMenus,
 } from "../lib/actions";
-import { look } from "../lib/look";
+import { fonts, look } from "../lib/look";
 import {
   type CollectionSort,
   isCollapsed,
@@ -51,8 +51,15 @@ import { filters, type Live, read, tint } from "./Sidebar";
 const BAR = 54;
 const BUTTON = 46;
 
-/** Names a new collection: the system's alert, with its text field. */
-const newCollection = () => void newCollectionPrompt();
+/**
+ * Names a new collection (the system's alert, with its text field) and
+ * opens it once it's made. The keyboard goes with the alert: UIKit would
+ * otherwise hand it to the search field at the page's foot.
+ */
+const newCollection = (open: (s: Source) => void) =>
+  void newCollectionPrompt((id) => open({ kind: "collection", id })).finally(() =>
+    Keyboard.dismiss(),
+  );
 
 /**
  * The phone's first page: where the library can be looked at from, in inset
@@ -71,6 +78,8 @@ export function Home(props: {
   /** Search the bookmarks (their text, on the server) for a query. */
   onSearch: (query: string) => void;
   onAdd: () => void;
+  /** Typing in the search field: the bar's buttons give way, as the title does. */
+  onSearching?: (on: boolean) => void;
 }) {
   const menu = props.menu;
   // iOS: the system's menu (Liquid Glass) from the bar's •••.
@@ -80,7 +89,7 @@ export function Home(props: {
     // gone), so that the next tap opens it again (`Library`'s menu too).
     untracked(() => {
       menu.set(false);
-      void systemMenu("", homeMenuEntries()).then(applyHomeChoice);
+      void systemMenu("", homeMenuEntries()).then((id) => applyHomeChoice(id, props.onSelect));
     });
   });
   const query = signal("");
@@ -90,6 +99,15 @@ export function Home(props: {
     keyboardFrame().height > 0 ? keyboardFrame().height + 10 : Math.max(safeArea().bottom, 12) + 4;
   const needle = () => query().trim().toLocaleLowerCase();
   const searching = () => needle().length > 0;
+  effect(() => {
+    const on = searching();
+    untracked(() => props.onSearching?.(on));
+  });
+  /** × in place of +: the search ends, the keyboard goes. */
+  const endSearch = () => {
+    query.set("");
+    Keyboard.dismiss();
+  };
   const matches = (name: string) => name.toLocaleLowerCase().includes(needle());
   const submit = () => {
     const q = query().trim();
@@ -160,18 +178,11 @@ export function Home(props: {
         accessibilityState={{ expanded: !isCollapsed(section) }}
         testID={`section-${section}`}
         onPress={() => toggleSection(section)}
-        class={`flex-row items-center gap-1.5 rounded-lg active:opacity-60 ${focusRing}`}
+        class={`flex-row items-center rounded-lg active:opacity-60 ${focusRing}`}
       >
-        <Text class="text-ink-soft" style={{ fontSize: 17, fontWeight: "600" }}>
+        <Text class="text-ink" style={{ fontSize: 17, fontWeight: "600" }}>
           {label}
         </Text>
-        <View
-          class={`transition-transform duration-200 ease-out motion-reduce:transition-none ${
-            isCollapsed(section) ? "-rotate-90" : "rotate-0"
-          }`}
-        >
-          <Icon name="chevronDown" size={16} />
-        </View>
       </View>
       <View class="flex-1" />
       {action}
@@ -180,7 +191,7 @@ export function Home(props: {
 
   /** A heading for search results: it doesn't fold. */
   const label = (text: string) => (
-    <Text class="pt-7 pr-4 pb-2.5 pl-5 text-ink-soft" style={{ fontSize: 17, fontWeight: "600" }}>
+    <Text class="pt-7 pr-4 pb-2.5 pl-5 text-ink" style={{ fontSize: 17, fontWeight: "600" }}>
       {text}
     </Text>
   );
@@ -199,7 +210,6 @@ export function Home(props: {
         color: tint.library,
         label: "Unsorted",
       },
-      ...filters(),
       {
         source: { kind: "trash" } as Source,
         icon: "trash" as IconName,
@@ -207,6 +217,7 @@ export function Home(props: {
         label: "Trash",
       },
     ].filter((f) => matches(f.label));
+  const filterHits = () => filters().filter((f) => matches(f.label));
   const collectionHits = () => sortedCollections().filter((c) => matches(c.name));
   const tagHits = () => sortedTags().filter((t) => matches(t.name));
 
@@ -219,11 +230,10 @@ export function Home(props: {
           onPress={submit}
           class={`h-[52px] flex-row items-center gap-3.5 pr-5 pl-4 active:bg-selected ${focusRing}`}
         >
-          <Icon name="search" size={22} class="tint-stamp" />
+          <Icon name="search" size={20} class="tint-ink-soft" />
           <Text class="flex-1 truncate text-ink" style={{ fontSize: 17 }}>
             {`Search bookmarks for “${query().trim()}”`}
           </Text>
-          <Icon name="chevron" size={15} class="tint-ink-faint" />
         </Button>,
       )}
       <If when={libraryHits().length}>
@@ -242,8 +252,9 @@ export function Home(props: {
           </Each>,
         )}
       </If>
+      {/* The page's sections stay, narrowed to what matches. */}
+      {label("Collections")}
       <If when={collectionHits().length}>
-        {label("Collections")}
         {group(
           <Each of={collectionHits()} key={(c) => c.id}>
             {(c, i) =>
@@ -258,26 +269,39 @@ export function Home(props: {
           </Each>,
         )}
       </If>
-      <If when={tagHits().length}>
-        {label("Tags")}
+      {label("Filters")}
+      <If when={filterHits().length}>
         {group(
-          <Each of={tagHits()} key={(t) => t.name}>
-            {(t, i) =>
+          <Each of={filterHits()} key={(f) => f.label}>
+            {(f, i) =>
               row(
-                { kind: "tag", name: t().name },
-                "hash",
-                tint.tag,
-                () => t().name,
-                () => i() === tagHits().length - 1,
+                f().source,
+                f().icon,
+                () => f().color,
+                () => f().label,
+                () => i() === filterHits().length - 1,
               )
             }
           </Each>,
         )}
       </If>
-      <If when={!libraryHits().length && !collectionHits().length && !tagHits().length}>
-        <Text class="px-6 pt-5 text-ink-faint" style={{ fontSize: 15 }}>
-          No collections, filters or tags are called that.
-        </Text>
+      <If when={sortedTags().length}>
+        {label("Tags")}
+        <If when={tagHits().length}>
+          {group(
+            <Each of={tagHits()} key={(t) => t.name}>
+              {(t, i) =>
+                row(
+                  { kind: "tag", name: t().name },
+                  "hash",
+                  tint.tag,
+                  () => `#${t().name}`,
+                  () => i() === tagHits().length - 1,
+                )
+              }
+            </Each>,
+          )}
+        </If>
       </If>
     </>
   );
@@ -291,12 +315,23 @@ export function Home(props: {
         keyboardShouldPersistTaps="handled"
         contentStyle={{ paddingTop: top() + BAR + 4, paddingBottom: bottom() + 96 }}
       >
-        <View class="gap-1 px-5 pb-4">
-          <Text class="text-ink" style={{ fontSize: 34, fontWeight: "700", lineHeight: 41 }}>
-            Library
-          </Text>
-          <SyncStatus size="regular" />
-        </View>
+        {/* Searching, the results take the title's place, as the design has it. */}
+        <If when={!searching()}>
+          <View class="px-4 pb-3" style={{ paddingTop: 6 }}>
+            <Text
+              class="text-ink"
+              style={{
+                fontFamily: fonts.serif,
+                fontSize: 34,
+                fontWeight: "700",
+                lineHeight: 41,
+                letterSpacing: -0.34,
+              }}
+            >
+              Library
+            </Text>
+          </View>
+        </If>
 
         <If when={!searching()} else={results()}>
           {group(
@@ -319,10 +354,10 @@ export function Home(props: {
             <Button
               accessibilityLabel="New collection"
               testID="new-collection"
-              onPress={newCollection}
+              onPress={() => newCollection(props.onSelect)}
               class={`h-9 w-9 items-center justify-center rounded-full active:opacity-60 ${focusRing}`}
             >
-              <Icon name="plus" size={22} class="tint-stamp" />
+              <Icon name="plus" size={20} class="tint-ink" />
             </Button>,
           )}
           <If when={!isCollapsed("collections")}>
@@ -392,13 +427,17 @@ export function Home(props: {
           <View class="pt-7">
             {group(row({ kind: "trash" }, "trash", tint.trash, "Trash", true, "source-trash"))}
           </View>
+          {/* When it last synced, or what keeps it from syncing. */}
+          <View class="items-center pt-4">
+            <SyncCaption />
+          </View>
         </If>
       </Scroll>
 
       <TopEdge />
 
       {/* Round glass buttons over the scroll edge, where there is no system bar to hold them. */}
-      <If when={!props.systemBar}>
+      <If when={!props.systemBar && !searching()}>
         <View
           class="absolute right-0 left-0 flex-row justify-between px-4"
           style={{ top: top() + 6, pointerEvents: "box-none" }}
@@ -409,14 +448,14 @@ export function Home(props: {
             testID="settings"
             diameter={BUTTON}
             size={22}
-            color={look().ink}
+            color={look().stamp}
             onPress={props.onSettings}
           />
           {/* The menu opens from its trigger: a sheet on phones, a popup under it in a wide browser. */}
           <EntryMenu
             testID="home-menu-panel"
             entries={homeMenuEntries}
-            onPick={applyHomeChoice}
+            onPick={(id) => applyHomeChoice(id, props.onSelect)}
             trigger={
               <RoundGlassButton
                 name="more"
@@ -424,7 +463,7 @@ export function Home(props: {
                 testID="home-menu"
                 diameter={BUTTON}
                 size={22}
-                color={look().ink}
+                color={look().stamp}
               />
             }
           />
@@ -449,16 +488,30 @@ export function Home(props: {
             testID="home-search"
           />
         </View>
-        <RoundGlassButton
-          name="plus"
-          label="Add bookmark"
-          testID="add"
-          diameter={48}
-          size={24}
-          color={look().stamp}
-          prominent
-          onPress={props.onAdd}
-        />
+        <If
+          when={searching()}
+          else={
+            <RoundGlassButton
+              name="plus"
+              label="Add bookmark"
+              testID="add"
+              diameter={48}
+              size={24}
+              color={look().stamp}
+              onPress={props.onAdd}
+            />
+          }
+        >
+          <RoundGlassButton
+            name="close"
+            label="End search"
+            testID="end-search"
+            diameter={48}
+            size={20}
+            color={look().ink}
+            onPress={endSearch}
+          />
+        </If>
       </View>
     </View>
   );
@@ -474,10 +527,9 @@ const tagSorts: [TagSort, string][] = [
   ["name", "By name"],
 ];
 const allSections: Section[] = ["collections", "filters", "tags"];
-const allCollapsed = () => allSections.every((s) => isCollapsed(s));
 
 /**
- * The "…" menu: new collection, fold or unfold every section, and the sorts
+ * The "…" menu: New Collection, fold or unfold every section, and the sorts
  * as submenus, the current one checked and named under them. The system's
  * menu draws it on iOS (`UIMenu`), nsh's `Menu` elsewhere (`EntryMenu`).
  */
@@ -485,25 +537,20 @@ function homeMenuEntries(): MenuEntry[] {
   const sortEntries = (prefix: string, sorts: [string, string][], now: string): MenuEntry[] =>
     sorts.map(([v, title]) => ({ id: `${prefix}:${v}`, title, checked: v === now }));
   const label = (sorts: [string, string][], now: string) => sorts.find(([v]) => v === now)?.[1];
-  const collapsed = allCollapsed();
   return [
-    { id: "new", title: "New collection", symbol: "folder.badge.plus" },
-    {
-      id: "collapse",
-      title: collapsed ? "Expand all" : "Collapse all",
-      symbol: collapsed
-        ? "arrow.up.and.down.text.horizontal"
-        : "arrow.down.and.line.horizontal.and.arrow.up",
-    },
+    { id: "new", title: "New Collection", symbol: "folder.badge.plus" },
+    { separator: true },
+    { id: "fold", title: "Fold All Sections", symbol: "chevron.up" },
+    { id: "unfold", title: "Unfold All Sections", symbol: "chevron.down" },
     { separator: true },
     {
-      title: "Sort collections",
+      title: "Sort Collections",
       subtitle: label(collectionSorts, prefs().collectionSort),
-      symbol: "arrow.up.arrow.down",
+      symbol: "folder",
       children: sortEntries("collections", collectionSorts, prefs().collectionSort),
     },
     {
-      title: "Sort tags",
+      title: "Sort Tags",
       subtitle: label(tagSorts, prefs().tagSort),
       symbol: "number",
       children: sortEntries("tags", tagSorts, prefs().tagSort),
@@ -511,10 +558,11 @@ function homeMenuEntries(): MenuEntry[] {
   ];
 }
 
-/** Does what was picked from the "…" menu (an entry's id), if anything. */
-function applyHomeChoice(id: string | null) {
-  if (id === "new") newCollection();
-  else if (id === "collapse") setPrefs({ collapsed: allCollapsed() ? [] : allSections });
+/** Does what was picked from the "…" menu (an entry's id), if anything; `open` shows a new collection. */
+function applyHomeChoice(id: string | null, open: (s: Source) => void) {
+  if (id === "new") newCollection(open);
+  else if (id === "fold") setPrefs({ collapsed: allSections });
+  else if (id === "unfold") setPrefs({ collapsed: [] });
   else if (id?.startsWith("collections:"))
     setPrefs({ collectionSort: id.slice(12) as CollectionSort });
   else if (id?.startsWith("tags:")) setPrefs({ tagSort: id.slice(5) as TagSort });

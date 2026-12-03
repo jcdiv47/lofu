@@ -38,7 +38,7 @@ import {
   viewFor,
 } from "../lib/prefs";
 import { type BookmarkType, type Source, typeTitles } from "../lib/store";
-import { focusRing, Icon, type IconName, popupSurface } from "./ui";
+import { focusRing, Icon, type IconName, icons, popupSurface } from "./ui";
 
 /*
  * The library's *Sort by* and *View* buttons, beside its title, as
@@ -60,19 +60,13 @@ type Choice<T> = {
 };
 
 export const sortChoices: Choice<BookmarkSort>[] = [
-  {
-    value: "manual",
-    label: "Manual (Drag'n'drop)",
-    short: "Manual",
-    icon: "sort",
-    symbol: "arrow.up.arrow.down",
-  },
-  { value: "date-asc", label: "By date ↑", icon: "clock", symbol: "clock" },
+  { value: "manual", label: "Manual", icon: "sort", symbol: "arrow.up.arrow.down" },
   { value: "date-desc", label: "By date ↓", icon: "clock", symbol: "clock" },
-  { value: "name-asc", label: "By name (A-Z)", icon: "sortAz", symbol: "textformat" },
-  { value: "name-desc", label: "By name (Z-A)", icon: "sortZa", symbol: "textformat" },
-  { value: "site-asc", label: "Sites (A-Z)", icon: "window", symbol: "macwindow" },
-  { value: "site-desc", label: "Sites (Z-A)", icon: "window", symbol: "macwindow" },
+  { value: "date-asc", label: "By date ↑", icon: "clock", symbol: "clock" },
+  { value: "name-asc", label: "By name (A–Z)", icon: "sortAz", symbol: "textformat" },
+  { value: "name-desc", label: "By name (Z–A)", icon: "sortZa", symbol: "textformat" },
+  { value: "site-asc", label: "Sites (A–Z)", icon: "window", symbol: "macwindow" },
+  { value: "site-desc", label: "Sites (Z–A)", icon: "window", symbol: "macwindow" },
 ];
 
 export const viewChoices: Choice<BookmarkView>[] = [
@@ -86,7 +80,7 @@ export const viewChoices: Choice<BookmarkView>[] = [
 export const sortsFor = (s: Source) =>
   sortChoices.filter((c) => c.value !== "manual" || hasManualOrder(s));
 export const currentSort = (s: Source) =>
-  sortChoices.find((c) => c.value === sortFor(s)) ?? sortChoices[2];
+  sortChoices.find((c) => c.value === sortFor(s)) ?? sortChoices[1];
 /** What the sort button says: Manual's short name. */
 export const sortLabel = (s: Source) => currentSort(s).short ?? currentSort(s).label;
 export const currentView = (s: Source) =>
@@ -96,7 +90,6 @@ type NativeItems = Parameters<typeof Menu.popup>[0];
 
 /** *Sort by* as the system's menu (desktop apps), the current one checked. */
 export const sortMenu = (s: Source): NativeItems => [
-  { label: "Sort by", disabled: true },
   ...sortsFor(s).map((c) => ({
     label: c.label,
     checked: c.value === currentSort(s).value,
@@ -104,20 +97,21 @@ export const sortMenu = (s: Source): NativeItems => [
   })),
 ];
 
-/** *View* as the system's menu (desktop apps), then *Apply to All*. */
+/** *View* as the system's menu (desktop apps): the views, *Show in …*, then *Apply to All*. */
 export const viewMenu = (s: Source): NativeItems => [
-  { label: "View", disabled: true },
   ...viewChoices.map((c) => ({
     label: c.label,
+    icon: icons[c.icon],
     checked: c.value === currentView(s).value,
     onSelect: () => setViewFor(s, c.value),
   })),
+  ...viewOptionsMenu(currentView(s)),
   { type: "separator" },
   { label: "Apply to All", onSelect: () => applyViewToAll(currentView(s).value) },
-  ...viewOptionsMenu(currentView(s)),
 ];
 
-const sizeNames = ["Smallest", "Small", "Medium", "Large", "Largest"];
+/** *Cover Size*'s steps, smallest first. */
+const sizeNames = ["1", "2", "3", "4", "5"];
 const positions: [CoverPosition, string][] = [
   ["left", "Left"],
   ["right", "Right"],
@@ -135,9 +129,8 @@ function viewOptionsMenu(v: Choice<BookmarkView>): NativeItems {
     })),
     ...(sizedViews.includes(v.value)
       ? [
-          { type: "separator" as const },
           {
-            label: "Cover",
+            label: "Cover Size",
             submenu: sizeNames.map((name, k) => ({
               label: name,
               checked: coverSize(v.value) === k + 1,
@@ -149,7 +142,7 @@ function viewOptionsMenu(v: Choice<BookmarkView>): NativeItems {
     ...(v.value === "list"
       ? [
           { type: "separator" as const },
-          { label: "Cover position", disabled: true },
+          { label: "Cover Position", disabled: true },
           ...positions.map(([p, label]) => ({
             label,
             checked: prefs().coverPosition === p,
@@ -297,7 +290,7 @@ function ViewOptions(props: { view: Choice<BookmarkView> }) {
       </Each>
       <If when={sizedViews.includes(v())}>
         <Rule />
-        <Heading text="Cover" />
+        <Heading text="Cover Size" />
         <View class="px-3 pt-1 pb-2.5">
           <Slider
             testID="cover-size"
@@ -399,7 +392,7 @@ export function SortButton(props: { source: Source }) {
   );
 }
 
-/** *View*: list, cards, headlines or moodboard for this source, or *Apply to all*. */
+/** *View*: list, cards, headlines or moodboard for this source, or *Apply to All*. */
 export function ViewButton(props: { source: Source }) {
   const now = () => currentView(props.source);
   return (
@@ -428,7 +421,7 @@ export function ViewButton(props: { source: Source }) {
             class={`items-center ${itemClass}`}
           >
             <Text class="text-ink" style={{ fontSize: 13.5, lineHeight: 18 }}>
-              Apply to all
+              Apply to All
             </Text>
           </MenuItem>
           <ViewOptions view={now()} />
@@ -461,21 +454,36 @@ export type ListMenuOptions = {
   searching: boolean;
 };
 
+/** The Mac filter menu's icons. */
+const toggleIcons: Record<Toggle, IconName> = {
+  favorite: "star",
+  highlights: "highlighter",
+  note: "note",
+  notag: "hash",
+};
+const typeIcons: Record<BookmarkType, IconName> = {
+  article: "article",
+  video: "video",
+  image: "image",
+  audio: "audio",
+  document: "document",
+  link: "link",
+};
+
 /**
  * *Filter* as the system's menu (the Mac's toolbar): the toggles and the kind
- * of page, each with how many it leaves, checked when on, then *Clear filter*.
+ * of page, each with how many it leaves, checked when on, then *Clear Filter*.
  */
 export function filterMenu(o: ListMenuOptions): NativeItems {
   const s = o.source;
   const f = o.filter;
   const n = filterCounts(f, o.list);
-  const counted = (label: string, k: number | undefined) =>
-    `${label} (${(k ?? 0).toLocaleString()})`;
+  const counted = (label: string, k: number | undefined) => `${label} ${(k ?? 0).toLocaleString()}`;
   const types = typeChoices.filter((t) => (n.types.get(t.value) ?? 0) > 0 || f.type === t.value);
   return [
-    { label: "Filter", disabled: true },
     ...togglesFor(s).map((c) => ({
       label: counted(c.label, n.toggles.get(c.value)),
+      icon: icons[toggleIcons[c.value]],
       checked: f.toggles.includes(c.value),
       onSelect: () => o.setFilter(toggled(f, c.value)),
     })),
@@ -490,6 +498,7 @@ export function filterMenu(o: ListMenuOptions): NativeItems {
           },
           ...types.map((t) => ({
             label: counted(typeTitles[t.value], n.types.get(t.value)),
+            icon: icons[typeIcons[t.value]],
             checked: f.type === t.value,
             onSelect: () => o.setFilter({ ...f, type: t.value }),
           })),
@@ -515,7 +524,8 @@ export function listMenuEntries(o: ListMenuOptions): MenuEntry[] {
   const view = currentView(s);
   const f = o.filter;
   const n = filterCounts(f, o.list);
-  const count = (k: number | undefined) => (k ? k.toLocaleString() : "None");
+  const counted = (label: string, k: number | undefined) =>
+    `${label} (${(k ?? 0).toLocaleString()})`;
   const sorted: MenuEntry[] = o.searching
     ? []
     : [
@@ -526,7 +536,6 @@ export function listMenuEntries(o: ListMenuOptions): MenuEntry[] {
           children: sortsFor(s).map((c) => ({
             id: `sort:${c.value}`,
             title: c.label,
-            symbol: c.symbol,
             checked: c.value === currentSort(s).value,
           })),
         },
@@ -534,15 +543,13 @@ export function listMenuEntries(o: ListMenuOptions): MenuEntry[] {
   const types = typeChoices.filter((t) => (n.types.get(t.value) ?? 0) > 0 || f.type === t.value);
   const filterMenu: MenuEntry = {
     title: "Filter",
-    subtitle: filterSummary(f),
     symbol: isFiltered(f)
       ? "line.3.horizontal.decrease.circle.fill"
       : "line.3.horizontal.decrease.circle",
     children: [
       ...togglesFor(s).map((c) => ({
         id: `filter:${c.value}`,
-        title: c.label,
-        subtitle: count(n.toggles.get(c.value)),
+        title: counted(c.label, n.toggles.get(c.value)),
         symbol: c.symbol,
         checked: f.toggles.includes(c.value),
       })),
@@ -558,8 +565,7 @@ export function listMenuEntries(o: ListMenuOptions): MenuEntry[] {
                 { separator: true as const },
                 ...types.map((t) => ({
                   id: `type:${t.value}`,
-                  title: typeTitles[t.value],
-                  subtitle: count(n.types.get(t.value)),
+                  title: counted(typeTitles[t.value], n.types.get(t.value)),
                   symbol: t.symbol,
                   checked: f.type === t.value,
                 })),
@@ -570,7 +576,7 @@ export function listMenuEntries(o: ListMenuOptions): MenuEntry[] {
       ...(isFiltered(f)
         ? [
             { separator: true as const },
-            { id: "clear", title: "Clear filter", symbol: "xmark.circle" },
+            { id: "clear", title: "Clear Filter", symbol: "xmark.circle" },
           ]
         : []),
     ],
@@ -578,8 +584,7 @@ export function listMenuEntries(o: ListMenuOptions): MenuEntry[] {
   const sizeMenu: MenuEntry[] = sizedViews.includes(view.value)
     ? [
         {
-          title: "Cover size",
-          subtitle: sizeNames[coverSize(view.value) - 1],
+          title: "Cover Size",
           symbol: "photo",
           children: sizeNames.map((name, k) => ({
             id: `size:${k + 1}`,
@@ -591,8 +596,7 @@ export function listMenuEntries(o: ListMenuOptions): MenuEntry[] {
     : view.value === "list"
       ? [
           {
-            title: "Cover position",
-            subtitle: prefs().coverPosition === "left" ? "Left" : "Right",
+            title: "Cover Position",
             symbol: "photo",
             children: positions.map(([p, label]) => ({
               id: `position:${p}`,
@@ -623,13 +627,7 @@ export function listMenuEntries(o: ListMenuOptions): MenuEntry[] {
     },
     ...sizeMenu,
     { separator: true },
-    // Short, as a menu's titles must be on a small phone; the subtitle wraps.
-    {
-      id: "apply-all",
-      title: "Apply to All",
-      subtitle: `${view.label} in every list`,
-      symbol: "square.on.square",
-    },
+    { id: "apply-all", title: "Apply to All", symbol: "square.on.square" },
   ];
 }
 

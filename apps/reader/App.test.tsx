@@ -70,9 +70,18 @@ const shareable = {
 
 test("first launch asks for the server", async () => {
   const app = await open("./App.tsx");
-  await app.waitFor("text:Server address");
-  expect(app.texts()).toContain("API token");
+  await app.waitFor("text:Your Server");
+  expect(app.shows("label:Server address")).toBe(true);
+  expect(app.shows("label:API token")).toBe(true);
   expect(app.shows("id:connect")).toBe(true);
+});
+
+test("desktop: first launch centres the mascot, the name and the fields; the token is hidden", async () => {
+  const app = await open("./App.tsx", { platform: "macos", width: 1200, height: 800 });
+  await app.waitFor("text:Connect to your lofu server to read your bookmarks here.");
+  expect(app.texts().join(" ")).toContain("bun run stack:token create <name>");
+  await app.type("id:token", "lofu_secret");
+  expect(app.texts().join(" ")).not.toContain("lofu_secret");
 });
 
 test("connecting checks the server before saving", async () => {
@@ -108,7 +117,8 @@ test("phone: opens on the Library page; all bookmarks are newest first, from a s
   expect(texts.indexOf("Article a")).toBeLessThan(texts.indexOf("Article bb"));
   expect(texts).toContain("example.com/dddd");
   expect(texts).toContain("Unreadable");
-  expect(texts.join(" ")).toContain("example.com  ·  Homelab");
+  // The phone's meta line: the date before the minutes it takes to read.
+  expect(texts.join(" ")).toContain("example.com · Homelab · Nov 4 · 5 min");
 });
 
 test("desktop: a snapshot from another server is dropped, not merged", async () => {
@@ -203,8 +213,8 @@ test("desktop: a narrow Mac window keeps the sidebar, not the phone's Library pa
   });
   await app.waitFor("text:Article a");
   await app.setViewport(560, 700);
-  // The sidebar's section header (the phone's Library page says "Collections").
-  expect(app.texts()).toContain("COLLECTIONS");
+  // The sidebar, with its toggle (the phone's Library page has none).
+  expect(app.shows("id:sidebar-toggle")).toBe(true);
   expect(app.shows("text:Library")).toBe(false);
 });
 
@@ -217,12 +227,15 @@ test("desktop: ⌘B hides the sidebar and shows it again", async () => {
     network: { [`GET ${S}/v1/sync*`]: { body: library } },
   });
   await app.waitFor("text:Article a");
-  expect(app.texts()).toContain("COLLECTIONS");
+  expect(app.shows("id:sidebar-toggle")).toBe(true);
   await app.keyboard.press("mod+b");
-  await app.waitUntil(() => !app.texts().includes("COLLECTIONS"));
+  await app.waitUntil(() => !app.shows("id:sidebar-toggle"));
   expect(app.shows("text:Article a")).toBe(true);
   await app.keyboard.press("mod+b");
-  await app.waitFor("text:COLLECTIONS");
+  await app.waitFor("id:sidebar-toggle");
+  // The toggle hides it too.
+  await app.press("id:sidebar-toggle");
+  await app.waitUntil(() => !app.shows("id:sidebar-toggle"));
 });
 
 test("desktop: sections fold away, and collections are put in order by dragging", async () => {
@@ -333,7 +346,7 @@ test("desktop: the original opens in the app, and leaves for the browser on requ
   await app.press("label:Open in browser");
   expect(app.openedUrls()).toEqual(["https://example.com/a"]);
 
-  await app.press("label:Close page");
+  await app.press("id:web-close");
   await app.waitFor("id:article");
 });
 
@@ -735,7 +748,7 @@ test("desktop: a bookmark's menu opens it in the reader, the app or the browser"
   await app.rightClick("id:card-a");
   await app.chooseMenuItem("Open Original");
   await app.waitFor("id:web");
-  await app.press("label:Close page");
+  await app.press("id:web-close");
 
   await app.rightClick("id:card-a");
   await app.chooseMenuItem("Open in Reader");
@@ -743,17 +756,25 @@ test("desktop: a bookmark's menu opens it in the reader, the app or the browser"
   expect(app.openedUrls()).toEqual(["https://example.com/a"]);
 });
 
-test("desktop: the reader's ••• has the ways to open the page and what its toolbar hasn't", async () => {
+test("desktop: the reader's ••• has what its toolbar hasn't", async () => {
   const app = await open("./App.tsx", { ...desktop, network: readable });
   await app.press("text:Article a");
   await app.waitFor("text:Some text to read here.");
   await app.press("label:More");
   const labels = (app.menu() ?? []).map((m) => m.label);
-  expect(labels).toContain("Open Original");
-  expect(labels).toContain("Open in Browser");
   expect(labels).toContain("Copy Link");
   expect(labels).toContain("Move to > Unsorted");
-  for (const gone of ["Open in Reader", "Add to Favorites", "Share…", "Delete"]) {
+  // The toolbar opens the original and the browser itself.
+  expect(app.shows("label:Open original")).toBe(true);
+  expect(app.shows("label:Open in browser")).toBe(true);
+  for (const gone of [
+    "Open in Reader",
+    "Open Original",
+    "Open in Browser",
+    "Add to Favorites",
+    "Share…",
+    "Delete",
+  ]) {
     expect(labels).not.toContain(gone);
   }
   expect(labels.some((l) => l.startsWith("Edit"))).toBe(false);
@@ -762,13 +783,16 @@ test("desktop: the reader's ••• has the ways to open the page and what its
 test("desktop: a tap opens bookmarks where Settings says", async () => {
   const app = await open("./App.tsx", { ...desktop, network: readable });
   await app.waitFor("text:Article a");
-  await app.press("id:settings");
+  // Settings are in the app menu (⌘,): the sidebar has no gear.
+  await app.keyboard.press("mod+,");
+  // Settings is a window of its own, a pane per tab.
+  await app.press("id:settings-tab-reading");
   // A pop-up button in its row, with the system's menu.
   await app.waitFor("id:open-in");
   await app.press("id:open-in");
   await app.chooseMenuItem("Original page, in your browser");
   expect(app.storage()["prefs.v1"]).toContain('"openIn":"browser"');
-  await app.press("id:settings-done");
+  await app.window("settings").pressClose();
   await app.press("text:Article a");
   expect(app.openedUrls()).toEqual(["https://example.com/a"]);
   expect(app.shows("id:article")).toBe(false);
@@ -811,7 +835,9 @@ test("desktop: Settings adds and removes the sites opened as web pages", async (
     },
   });
   await app.waitFor("text:Article a");
-  await app.press("id:settings");
+  // Settings are in the app menu (⌘,): the sidebar has no gear.
+  await app.keyboard.press("mod+,");
+  await app.press("id:settings-tab-reading");
   await app.waitFor("id:sites-new");
   await app.type("id:sites-new", "not a site");
   await app.press("id:sites-add");
@@ -843,7 +869,9 @@ test("times are shown on the clock Settings chooses", async () => {
 
   const app = await open("./App.tsx", { ...desktop, network: readable });
   await app.waitFor("text:Article a");
-  await app.press("id:settings");
+  // Settings are in the app menu (⌘,): the sidebar has no gear.
+  await app.keyboard.press("mod+,");
+  await app.press("id:settings-tab-reading");
   await app.waitFor("id:time-format");
   await app.press("id:time-format");
   expect((app.menu() ?? []).map((m) => m.label)).toContain("24-hour (15:43)");
@@ -903,14 +931,12 @@ test("desktop: a highlight the text has lost still counts, and can be removed", 
   await app.waitUntil(() => app.texts().some((t) => t.includes("1 not found")));
   // Opening it doesn't drop it from Highlights.
   expect(app.texts().join(" ")).toContain("Highlights 1");
-  const asked: string[] = [];
-  app.onDialog((d) => {
-    asked.push(d.message ?? "");
-    return "Remove it";
-  });
+  // The toolbar's "1 not found" opens a popover with the quote, to keep or remove.
   await app.press("label:Highlights not found");
+  await app.waitFor("id:lost-highlights");
+  expect(app.texts().join(" ")).toContain("“words that are gone”");
+  await app.press("id:remove-lost");
   await app.waitUntil(() => deleted.length > 0);
-  expect(asked[0]).toContain("“words that are gone”");
   await app.waitUntil(() => !app.texts().some((t) => t.includes("not found")));
 });
 
@@ -1065,7 +1091,7 @@ test("offline: a change waits on the device and is sent once the server is back"
   await app.press("id:sync");
   await app.waitUntil(() => patches.length > 0);
   expect(patches).toEqual([{ favorite: false }]);
-  await app.waitFor("text:Up to date");
+  await app.waitFor("label:Up to date");
   expect(app.shows("text:Article bb")).toBe(false);
 });
 
@@ -1132,7 +1158,7 @@ test("desktop: tags are renamed and collections deleted from their menus", async
   });
   await app.waitFor("label:rust");
   await app.rightClick("label:rust");
-  await app.chooseMenuItem("Rename or merge…");
+  await app.chooseMenuItem("Rename or Merge…");
   await app.waitFor("id:prompt-text");
   await app.clear("id:prompt-text");
   await app.type("id:prompt-text", "Rustlang");
@@ -1143,7 +1169,7 @@ test("desktop: tags are renamed and collections deleted from their menus", async
 
   app.onDialog(() => "Delete");
   await app.rightClick("label:Homelab");
-  await app.chooseMenuItem("Delete collection…");
+  await app.chooseMenuItem("Delete Collection…");
   await app.waitUntil(() => calls.length > 1);
   expect(calls[1]).toBe("delete c1");
   await app.press("label:Unsorted");
@@ -1174,7 +1200,7 @@ test("desktop: the sidebar's + makes a collection and opens it", async () => {
   expect(JSON.parse(posts[0])).toEqual({ name: "Reading list" });
   await app.waitFor("id:collection-c9");
   // It's opened: the library shows it, empty (All bookmarks isn't).
-  await app.waitFor("text:Nothing here yet");
+  await app.waitFor("text:No Bookmarks");
 });
 
 test("desktop: a renamed collection keeps its row in the sidebar, with the new name", async () => {
@@ -1210,10 +1236,10 @@ test("desktop: a renamed collection keeps its row in the sidebar, with the new n
   expect(app.count("id:collection-c1")).toBe(1);
   // Still the source shown.
   expect(app.texts()).toContain("Lab notes");
-  expect(app.shows("text:Nothing here yet")).toBe(false);
+  expect(app.shows("text:No Bookmarks")).toBe(false);
 });
 
-test("desktop: the sidebar's Tags heading counts the tags as they change", async () => {
+test("desktop: the sidebar's tags follow the bookmarks' as they change", async () => {
   const log = { patches: [] as [string, unknown][], deletes: [] as string[] };
   const app = await open("./App.tsx", {
     ...desktop,
@@ -1226,16 +1252,17 @@ test("desktop: the sidebar's Tags heading counts the tags as they change", async
       },
     },
   });
-  await app.waitFor("text:TAGS (1)");
+  await app.waitFor("label:rust");
+  expect(app.shows("label:golang")).toBe(false);
   await app.rightClick("id:card-bb");
   await app.chooseMenuItem("Edit Title, Tags and Note…");
   await app.waitFor("id:edit-tags");
   await app.type("id:edit-tags", "golang, essays,");
   await app.press("id:edit-save");
   await app.waitUntil(() => log.patches.length > 0);
-  await app.waitFor("text:TAGS (3)");
-  expect(app.shows("text:TAGS (1)")).toBe(false);
   await app.waitFor("label:golang");
+  await app.waitFor("label:essays");
+  expect(app.shows("label:rust")).toBe(true);
 });
 
 test("desktop: the moodboard keeps its tiles as a bookmark changes", async () => {
@@ -1279,7 +1306,7 @@ test("desktop: the moodboard keeps its tiles as a bookmark changes", async () =>
   expect(app.viewStyle("id:tile-m5")?.backgroundColor).toBe(lit);
 });
 
-test("phone web: the Library page's ••• menu opens and collapses sections", async () => {
+test("phone web: the Library page's ••• menu folds and unfolds the sections", async () => {
   const app = await open("./App.tsx", {
     ...saved,
     platform: "web",
@@ -1290,9 +1317,13 @@ test("phone web: the Library page's ••• menu opens and collapses sections"
   await app.waitFor("id:home-menu");
   await app.waitFor("text:Homelab");
   await app.press("id:home-menu");
-  await app.waitFor("id:menu-collapse");
-  await app.press("id:menu-collapse");
+  await app.waitFor("id:menu-fold");
+  await app.press("id:menu-fold");
   await app.waitUntil(() => !app.shows("text:Homelab"));
+  await app.press("id:home-menu");
+  await app.waitFor("id:menu-unfold");
+  await app.press("id:menu-unfold");
+  await app.waitFor("text:Homelab");
 });
 
 /** The titles the library shows, in order (one column: a grid's row says its cards in no set order). */
@@ -1314,20 +1345,19 @@ test("desktop: the library sorts by date, name or site, each source its own", as
   await app.press("id:sort-button");
   const labels = (app.menu() ?? []).map((m) => m.label);
   expect(labels).toEqual([
-    "Sort by",
-    "By date ↑",
     "By date ↓",
-    "By name (A-Z)",
-    "By name (Z-A)",
-    "Sites (A-Z)",
-    "Sites (Z-A)",
+    "By date ↑",
+    "By name (A–Z)",
+    "By name (Z–A)",
+    "Sites (A–Z)",
+    "Sites (Z–A)",
   ]);
   await app.chooseMenuItem("By date ↑");
   await app.waitFor("label:Sort by: By date ↑");
   expect(order(app.texts(), ["example.com/dddd", "Article bb", "Article a"])).toBe(true);
   await app.press("id:sort-button");
-  await app.chooseMenuItem("By name (A-Z)");
-  await app.waitFor("label:Sort by: By name (A-Z)");
+  await app.chooseMenuItem("By name (A–Z)");
+  await app.waitFor("label:Sort by: By name (A–Z)");
   expect(order(app.texts(), ["Article a", "Article bb", "example.com/dddd"])).toBe(true);
 
   // A collection keeps its own sort, and starts in its manual order.
@@ -1335,13 +1365,10 @@ test("desktop: the library sorts by date, name or site, each source its own", as
   await app.waitFor("text:Article a");
   expect(app.shows("label:Sort by: Manual")).toBe(true);
   await app.press("id:sort-button");
-  expect((app.menu() ?? []).map((m) => m.label).slice(0, 2)).toEqual([
-    "Sort by",
-    "Manual (Drag'n'drop)",
-  ]);
+  expect((app.menu() ?? []).map((m) => m.label).slice(0, 2)).toEqual(["Manual", "By date ↓"]);
   await app.chooseMenuItem("By date ↓");
-  await app.press("label:All bookmarks");
-  await app.waitFor("label:Sort by: By name (A-Z)");
+  await app.press("label:All Bookmarks");
+  await app.waitFor("label:Sort by: By name (A–Z)");
 });
 
 test("desktop: the library's view is a list, cards, headlines or a moodboard", async () => {
@@ -1352,12 +1379,10 @@ test("desktop: the library's view is a list, cards, headlines or a moodboard", a
   await app.waitFor("id:card-a");
   await app.press("id:view-button");
   expect((app.menu() ?? []).map((m) => m.label)).toEqual([
-    "View",
     "List",
     "Cards",
     "Headlines",
     "Moodboard",
-    "Apply to All",
     "Show in Cards",
     "Cover",
     "Title",
@@ -1366,20 +1391,21 @@ test("desktop: the library's view is a list, cards, headlines or a moodboard", a
     "Highlights",
     "Tags",
     "Bookmark info",
-    "Cover > Smallest",
-    "Cover > Small",
-    "Cover > Medium",
-    "Cover > Large",
-    "Cover > Largest",
+    "Cover Size > 1",
+    "Cover Size > 2",
+    "Cover Size > 3",
+    "Cover Size > 4",
+    "Cover Size > 5",
+    "Apply to All",
   ]);
   // Show in Cards: tags are on at first; off, then the meta line off.
   expect(app.shows("text:#rust")).toBe(true);
   await app.chooseMenuItem("Tags");
   await app.waitUntil(() => !app.shows("text:#rust"));
-  expect(app.shows("text:example.com  ·  Homelab  ·  Nov 4")).toBe(true);
+  expect(app.shows("text:example.com · Homelab · 5 min · Nov 4")).toBe(true);
   await app.press("id:view-button");
   await app.chooseMenuItem("Bookmark info");
-  await app.waitUntil(() => !app.shows("text:example.com  ·  Homelab  ·  Nov 4"));
+  await app.waitUntil(() => !app.shows("text:example.com · Homelab · 5 min · Nov 4"));
 
   await app.press("id:view-button");
   await app.chooseMenuItem("List");
@@ -1388,7 +1414,7 @@ test("desktop: the library's view is a list, cards, headlines or a moodboard", a
   await app.press("id:view-button");
   const listMenu = (app.menu() ?? []).map((m) => m.label);
   expect(listMenu).toContain("Show in List");
-  expect(listMenu.slice(-3)).toEqual(["Cover position", "Left", "Right"]);
+  expect(listMenu.slice(-4)).toEqual(["Cover Position", "Left", "Right", "Apply to All"]);
   await app.chooseMenuItem("Left");
 
   // Another source keeps its own, until one view is applied to all.
@@ -1402,7 +1428,7 @@ test("desktop: the library's view is a list, cards, headlines or a moodboard", a
   await app.waitFor("id:headline-a");
   await app.press("id:view-button");
   await app.chooseMenuItem("Apply to All");
-  await app.press("label:All bookmarks");
+  await app.press("label:All Bookmarks");
   await app.waitFor("id:headline-bb");
 });
 
@@ -1424,7 +1450,7 @@ test("web: the sort and view menus are the app's own", async () => {
   await app.press("id:sort-button");
   await app.waitFor("text:Sort by");
   await app.press("id:sort-name-desc");
-  await app.waitFor("label:Sort by: By name (Z-A)");
+  await app.waitFor("label:Sort by: By name (Z–A)");
   expect(order(app.texts(), ["example.com/dddd", "Article bb", "Article a"])).toBe(true);
 
   // Show in Headlines: a setting leaves the menu open.
@@ -1494,36 +1520,32 @@ test("desktop: the search box suggests conditions, their values, and recent sear
   });
   await app.waitFor("text:Article a");
 
-  // Nothing typed: the conditions that narrow the list, with how many each leaves.
+  // Nothing typed: what to narrow by, and the most used tags.
   await app.type("id:search", "");
   await app.waitFor("id:search-suggestions");
-  expect(app.texts()).toContain("Suggested");
-  expect(app.shows("label:Tag, 1")).toBe(true); // one tag: rust
-  expect(app.shows("label:Without tags, 2")).toBe(true);
-  expect(app.texts()).toContain(
-    "Put - (dash) in front of a condition you want to exclude from search",
-  );
+  expect(app.texts()).toContain("Narrow by");
+  expect(app.shows("label:Without tags")).toBe(true);
+  expect(app.shows("label:#rust")).toBe(true);
 
-  // Tag puts in `#` and lists the tags; picking one searches.
-  await app.press("id:suggest-tag");
-  expect(app.value("id:search")).toBe("#");
+  // `#` lists the tags as it's typed; picking one searches.
+  await app.type("id:search", "#");
   await app.waitFor("id:suggest-tag:rust");
   expect(app.texts()).toContain("Narrow your search");
   await app.press("id:suggest-tag:rust");
   expect(app.value("id:search")).toBe("#rust ");
-  await app.waitFor("text:1 bookmark found");
+  await app.waitFor("text:1 found");
   expect(searches).toEqual(["#rust"]);
   expect(app.shows("id:search-suggestions")).toBe(false);
   expect(app.storage()["search.recent.v1"]).toContain('"query":"#rust"');
 
   // A word searches as it's typed, and names collections and tags.
   await app.clear("id:search");
-  await app.waitFor("text:All bookmarks");
+  await app.waitFor("text:3 bookmarks");
   await app.type("id:search", "home");
   await app.waitFor("id:suggest-submit");
   expect(app.texts()).toContain('Search "home"');
   expect(app.shows("id:suggest-collection:c1")).toBe(true);
-  await app.waitFor("text:0 bookmarks found");
+  await app.waitFor("text:0 found");
   expect(app.shows("id:search-suggestions")).toBe(true);
   // Return searches for it once more only if it changed, and remembers it.
   await app.press("id:suggest-submit");
@@ -1531,20 +1553,20 @@ test("desktop: the search box suggests conditions, their values, and recent sear
   expect(searches.filter((q) => q === "home")).toEqual(["home"]);
   // A condition being typed waits for its value; a space applies it.
   await app.clear("id:search");
-  await app.waitFor("text:All bookmarks");
+  await app.waitFor("text:3 bookmarks");
   const before = searches.length;
   await app.type("id:search", "#ru");
   await app.waitFor("id:suggest-tag:rust");
   await app.wait(400); // past the search's 180 ms debounce
   expect(searches.length).toBe(before);
   await app.type("id:search", "st ");
-  await app.waitFor("text:1 bookmark found");
+  await app.waitFor("text:1 found");
   expect(searches.at(-1)).toBe("#rust");
   await app.clear("id:search");
-  await app.waitFor("text:All bookmarks");
+  await app.waitFor("text:3 bookmarks");
   await app.type("id:search", "home");
   // The results redraw the panel: wait for them before picking a row.
-  await app.waitFor("text:0 bookmarks found");
+  await app.waitFor("text:0 found");
   await app.press("id:suggest-collection:c1");
   await app.waitFor("text:Homelab");
   expect(app.value("id:search")).toBe("");
@@ -1553,7 +1575,7 @@ test("desktop: the search box suggests conditions, their values, and recent sear
   await app.type("id:search", "");
   await app.waitFor("id:suggest-recent:#rust");
   await app.press("id:suggest-recent:#rust");
-  await app.waitFor("text:1 bookmark found");
+  await app.waitFor("text:1 found");
   expect(searches.at(-1)).toBe("#rust");
 });
 
@@ -1587,7 +1609,7 @@ test("a server whose database was replaced is synced again from the start", asyn
     },
   });
   await app.waitFor("text:Article bb");
-  await app.waitFor("text:Up to date");
+  await app.waitFor("label:Up to date");
   expect(sinces[0]).toBe("0");
   expect(sinces.slice(1).every((s) => s === "9")).toBe(true);
   const before = sinces.length;
@@ -1598,9 +1620,107 @@ test("a server whose database was replaced is synced again from the start", asyn
   expect(sinces.slice(before, before + 2)).toEqual(["9", "0"]);
   expect(app.shows("text:Article a")).toBe(true);
   // The same database again: on from its cursor.
-  await app.waitFor("text:Up to date");
+  await app.waitFor("label:Up to date");
   const after = sinces.length;
   await app.press("id:sync");
   await app.waitUntil(() => sinces.length > after);
   expect(sinces[after]).toBe("3");
+});
+
+test("desktop: Settings' Connection tab shows the library and its sync, and signs out", async () => {
+  const app = await open("./App.tsx", { ...desktop, network: readable });
+  await app.waitFor("text:Article a");
+  // Settings are in the app menu (⌘,): the sidebar has no gear.
+  await app.keyboard.press("mod+,");
+  await app.waitFor("id:settings-library");
+  expect(app.windowIds()).toContain("settings");
+  expect(app.texts()).toContain("3 bookmarks, 1 collection");
+  expect(app.texts()).toContain("Waiting to send");
+  expect(app.texts()).toContain("just now");
+  const asked: string[] = [];
+  app.onDialog((d) => {
+    asked.push(d.title ?? "");
+    return "Sign Out";
+  });
+  await app.press("id:settings-sign-out");
+  await app.waitFor("text:Connect to your lofu server to read your bookmarks here.");
+  expect(asked).toEqual(["Sign out of lofu?"]);
+  expect(app.storage().server).toBeUndefined();
+  expect(app.storage().token).toBeUndefined();
+  expect(app.storage()["library.v3"]).toBeUndefined();
+  expect(app.value("id:server")).toBe("");
+});
+
+test("signing out warns of changes that haven't reached the server", async () => {
+  const app = await open("./App.tsx", {
+    ...desktop,
+    network: readable,
+    storage: {
+      ...saved.storage,
+      "outbox.v1": JSON.stringify([{ kind: "patch", id: "a", patch: { favorite: true } }]),
+    },
+  });
+  await app.waitFor("text:Article a");
+  // Settings are in the app menu (⌘,): the sidebar has no gear.
+  await app.keyboard.press("mod+,");
+  const said: string[] = [];
+  app.onDialog((d) => {
+    said.push(d.message ?? "");
+    return "Cancel";
+  });
+  await app.waitFor("id:settings-sign-out");
+  await app.press("id:settings-sign-out");
+  await app.waitUntil(() => said.length > 0);
+  expect(said[0]).toContain("1 change hasn't reached the server");
+  // Cancelled: still signed in.
+  expect(app.storage().token).toBe("lofu_test");
+});
+
+test("phone: Settings is a sheet: Sync Now, the sites' own page, and Sign Out", async () => {
+  const app = await open("./App.tsx", {
+    ...saved,
+    platform: "web",
+    width: 390,
+    height: 800,
+    network: readable,
+  });
+  await app.waitFor("id:source-all");
+  await app.press("id:settings");
+  await app.waitFor("id:settings-sign-out");
+  expect(app.texts()).toContain("Change Server or Token…");
+  expect(app.texts()).toContain("lofu.test");
+  expect(app.texts()).toContain("lofu_test…");
+  await app.press("id:settings-sites");
+  await app.waitFor("id:sites-new");
+  expect(app.texts()).toContain("Open as Web Pages");
+  await app.press("id:sheet-back");
+  await app.waitFor("id:settings-change-connection");
+  await app.press("id:settings-change-connection");
+  await app.waitFor("text:Your Server");
+  await app.press("id:sheet-cancel");
+  await app.waitFor("id:settings-sign-out");
+  app.onDialog(() => "Sign Out");
+  await app.press("id:settings-sign-out");
+  await app.waitFor("text:Your Server");
+  expect(app.storage().token).toBeUndefined();
+});
+
+test("desktop: Edit moves a bookmark to a collection and makes it a favorite", async () => {
+  const log = { patches: [] as [string, unknown][], deletes: [] as string[] };
+  const app = await open("./App.tsx", {
+    ...desktop,
+    network: { ...editable(log), ...readable },
+  });
+  await app.waitFor("text:Article bb");
+  await app.rightClick("id:card-a");
+  await app.chooseMenuItem("Edit Title, Tags and Note…");
+  await app.waitFor("id:edit-collection");
+  expect(app.texts()).toContain("Homelab");
+  await app.press("id:edit-collection");
+  await app.chooseMenuItem("Unsorted");
+  await app.waitFor("label:Collection: Unsorted");
+  await app.press("id:edit-favorite");
+  await app.press("id:edit-save");
+  await app.waitUntil(() => log.patches.length > 0);
+  expect(log.patches[0]).toEqual(["a", { collectionId: null, favorite: true }]);
 });

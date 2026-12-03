@@ -110,10 +110,14 @@ mod mac {
         /// `mark` (an invisible point whose place is reported, `report_marks`).
         kind: String,
         symbol: Option<String>,
+        /// `button`: text in the button (the reader's "2 not found"), in place of the symbol.
+        title: String,
         label: String,
         tint: Option<[f64; 4]>,
         prominent: bool,
         disabled: bool,
+        /// `button`: it opens a menu, so a chevron follows its symbol.
+        menu: bool,
         placeholder: String,
         value: String,
         width: f64,
@@ -128,10 +132,12 @@ mod mac {
             Some(Item {
                 id: s("id").unwrap_or_default(),
                 symbol: s("symbol"),
+                title: s("title").unwrap_or_default(),
                 label: s("label").unwrap_or_default(),
                 tint: crate::controls::parse_color(v.get("tint")),
                 prominent: v.get("prominent").and_then(Value::as_bool).unwrap_or(false),
                 disabled: v.get("disabled").and_then(Value::as_bool).unwrap_or(false),
+                menu: v.get("menu").and_then(Value::as_bool).unwrap_or(false),
                 placeholder: s("placeholder").unwrap_or_default(),
                 value: s("value").unwrap_or_default(),
                 width: v.get("width").and_then(Value::as_f64).unwrap_or(240.0),
@@ -156,6 +162,9 @@ mod mac {
         /// The toolbar items made for them, by identifier.
         static MADE: RefCell<HashMap<String, Retained<AnyObject>>> = RefCell::new(HashMap::new());
         /// The toolbar and its delegate (which the toolbar holds weakly).
+        /// The window the toolbar went on: it stays there while that window
+        /// is shown, though another (Settings) is the main one now.
+        static HOST: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
         static TOOLBAR: RefCell<Option<(Retained<AnyObject>, Retained<Delegate>)>> =
             const { RefCell::new(None) };
         /// Each `space` item's width constraint.
@@ -480,9 +489,18 @@ mod mac {
         }
     }
 
-    /// The app's window: the main one, else the key one, else the first.
+    /// The app's window: the one the toolbar is on while it's shown, else
+    /// the main one, else the key one, else the first on screen.
     unsafe fn window() -> Option<Retained<AnyObject>> {
         unsafe {
+            let host = HOST.with(|h| h.borrow().clone()).filter(|w| {
+                let shown: bool = msg_send![&**w, isVisible];
+                let docked: bool = msg_send![&**w, isMiniaturized];
+                shown || docked
+            });
+            if host.is_some() {
+                return host;
+            }
             let app: Retained<AnyObject> = msg_send![class!(NSApplication), sharedApplication];
             let main: Option<Retained<AnyObject>> = msg_send![&*app, mainWindow];
             if main.is_some() {
@@ -492,8 +510,15 @@ mod mac {
             if key.is_some() {
                 return key;
             }
+            // Started in the background (no main or key window yet), the
+            // app's window is the first one on screen: AppKit lists hidden
+            // helper windows too.
             let windows: Retained<NSArray<AnyObject>> = msg_send![&*app, windows];
-            windows.iter().next()
+            let visible = windows.iter().find(|w| {
+                let shown: bool = msg_send![&**w, isVisible];
+                shown
+            });
+            visible.or_else(|| windows.iter().next())
         }
     }
 
@@ -632,7 +657,13 @@ mod mac {
                 "button" => {
                     let _: () = msg_send![made, setLabel: &*label];
                     let _: () = msg_send![made, setToolTip: &*label];
-                    if let Some(symbol) = &item.symbol {
+                    // A titled button is its text alone: AppKit draws a toolbar
+                    // item's title only where it has no image.
+                    let title = NSString::from_str(&item.title);
+                    let _: () = msg_send![made, setTitle: &*title];
+                    if !item.title.is_empty() {
+                        let _: () = msg_send![made, setImage: Option::<&AnyObject>::None];
+                    } else if let Some(symbol) = &item.symbol {
                         let mut image: Option<Retained<AnyObject>> = msg_send![
                             class!(NSImage),
                             imageWithSystemSymbolName: &*NSString::from_str(symbol),
@@ -648,6 +679,9 @@ mod mac {
                             ];
                             image = msg_send![&**i, imageWithSymbolConfiguration: &*palette];
                         }
+                        if item.menu {
+                            image = image.map(|i| with_chevron(&i));
+                        }
                         let _: () = msg_send![made, setImage: image.as_deref()];
                     }
                     let styled: bool = msg_send![made, respondsToSelector: sel!(setStyle:)];
@@ -662,6 +696,54 @@ mod mac {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// `symbol` with a small chevron after it, as AppKit draws a menu's
+    /// toolbar item (`NSMenuToolbarItem`), whose menu would have to be
+    /// built before the click: the app opens its own menus when it hears it.
+    /// A template, so the toolbar tints it as it tints the symbol.
+    unsafe fn with_chevron(symbol: &AnyObject) -> Retained<AnyObject> {
+        unsafe {
+            let chevron: Option<Retained<AnyObject>> = msg_send![
+                class!(NSImage),
+                imageWithSystemSymbolName: &*NSString::from_str("chevron.down"),
+                accessibilityDescription: Option::<&NSString>::None
+            ];
+            let Some(chevron) = chevron else {
+                return Retained::retain(symbol as *const AnyObject as *mut AnyObject)
+                    .expect("an image");
+            };
+            // NSFontWeightSemibold.
+            let config: Retained<AnyObject> = msg_send![
+                class!(NSImageSymbolConfiguration),
+                configurationWithPointSize: 8.0f64,
+                weight: 0.3f64
+            ];
+            let chevron: Retained<AnyObject> =
+                msg_send![&*chevron, imageWithSymbolConfiguration: &*config];
+            let size: NSSize = msg_send![symbol, size];
+            let small: NSSize = msg_send![&*chevron, size];
+            const GAP: f64 = 3.0;
+            let whole = NSSize::new(size.width + GAP + small.width, size.height.max(small.height));
+            let symbol = Retained::retain(symbol as *const AnyObject as *mut AnyObject)
+                .expect("an image");
+            let draw = block2::RcBlock::new(move |_rect: NSRect| -> Bool {
+                let at = |s: NSSize, x: f64| {
+                    NSRect::new(NSPoint::new(x, ((whole.height - s.height) / 2.0).round()), s)
+                };
+                let _: () = msg_send![&*symbol, drawInRect: at(size, 0.0)];
+                let _: () = msg_send![&*chevron, drawInRect: at(small, size.width + GAP)];
+                Bool::YES
+            });
+            let made: Retained<AnyObject> = msg_send![
+                class!(NSImage),
+                imageWithSize: whole,
+                flipped: false,
+                drawingHandler: &*draw
+            ];
+            let _: () = msg_send![&*made, setTemplate: true];
+            made
         }
     }
 
@@ -827,6 +909,7 @@ mod mac {
     unsafe fn apply(items: Vec<Item>) {
         unsafe {
             let Some(window) = window() else { return };
+            HOST.with(|h| *h.borrow_mut() = Some(window.clone()));
             let before: Vec<String> =
                 ITEMS.with(|i| i.borrow().iter().map(Item::identifier).collect());
             let after: Vec<String> = items.iter().map(Item::identifier).collect();

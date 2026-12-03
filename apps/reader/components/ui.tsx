@@ -16,15 +16,19 @@ import allIcon from "../assets/icons/all.svg";
 import articleIcon from "../assets/icons/article.svg";
 import audioIcon from "../assets/icons/audio.svg";
 import backIcon from "../assets/icons/back.svg";
+// Settings' tabs and the Add sheet's Paste.
+import bookIcon from "../assets/icons/book.svg";
 import calendarIcon from "../assets/icons/calendar.svg";
 import checkIcon from "../assets/icons/check.svg";
 import chevronIcon from "../assets/icons/chevron.svg";
 import chevronDownIcon from "../assets/icons/chevron-down.svg";
+import clipboardIcon from "../assets/icons/clipboard.svg";
 import clockIcon from "../assets/icons/clock.svg";
 import closeIcon from "../assets/icons/close.svg";
 import collapseIcon from "../assets/icons/collapse.svg";
 import compassIcon from "../assets/icons/compass.svg";
 import documentIcon from "../assets/icons/document.svg";
+import downloadIcon from "../assets/icons/download.svg";
 import expandIcon from "../assets/icons/expand.svg";
 import filterIcon from "../assets/icons/filter.svg";
 import folderIcon from "../assets/icons/folder.svg";
@@ -49,8 +53,10 @@ import refreshIcon from "../assets/icons/refresh.svg";
 import restoreIcon from "../assets/icons/restore.svg";
 import returnIcon from "../assets/icons/return.svg";
 import searchIcon from "../assets/icons/search.svg";
+import serverIcon from "../assets/icons/server.svg";
 import settingsIcon from "../assets/icons/settings.svg";
 import shareIcon from "../assets/icons/share.svg";
+import sidebarIcon from "../assets/icons/sidebar.svg";
 import slidersIcon from "../assets/icons/sliders.svg";
 import sortIcon from "../assets/icons/sort.svg";
 import sortAzIcon from "../assets/icons/sort-az.svg";
@@ -58,11 +64,12 @@ import sortZaIcon from "../assets/icons/sort-za.svg";
 import starIcon from "../assets/icons/star.svg";
 import starFillIcon from "../assets/icons/star-fill.svg";
 import trashIcon from "../assets/icons/trash.svg";
+import undoIcon from "../assets/icons/undo.svg";
 import upDownIcon from "../assets/icons/updown.svg";
 import videoIcon from "../assets/icons/video.svg";
 import windowIcon from "../assets/icons/window.svg";
 import { backdropBlur, glass, hasGlass, look, monogramColors } from "../lib/look";
-import { offline, outbox, syncError, syncing } from "../lib/store";
+import { lastSynced, offline, outbox, syncError, syncing } from "../lib/store";
 import {
   nativeControls,
   nativeScrollEdges,
@@ -123,9 +130,17 @@ export const icons = {
   search: searchIcon,
   settings: settingsIcon,
   share: shareIcon,
+  /** The sidebar's toggle. */
+  sidebar: sidebarIcon,
   star: starIcon,
   starFill: starFillIcon,
   trash: trashIcon,
+  /** Put Back: out of the Trash. */
+  undo: undoIcon,
+  book: bookIcon,
+  clipboard: clipboardIcon,
+  download: downloadIcon,
+  server: serverIcon,
 };
 export type IconName = keyof typeof icons;
 
@@ -187,9 +202,10 @@ export function IconButton(props: {
 }
 
 /**
- * The app's text buttons: `primary` (ink filled: Save, Connect), `secondary`
- * (a capsule on the glass of Settings' groups), `destructive` (that capsule,
- * its title red) and `cancel` (text only).
+ * The app's text buttons: `primary` (filled with the stamp: Save, Create,
+ * Connect), `secondary` (a capsule on the glass of Settings' groups),
+ * `destructive` (that capsule, its title red) and `cancel` (a quiet grey
+ * pill beside a primary). `compact`: the Mac's dialogs' smaller buttons.
  */
 export function ActionButton(props: {
   label: string;
@@ -198,19 +214,21 @@ export function ActionButton(props: {
   /** Its action runs: screen readers say so, and it shows dimmed. */
   busy?: boolean;
   disabled?: boolean;
+  compact?: boolean;
   testID?: string;
   ref?: (r: ViewRef) => void;
 }) {
   const variant = () => props.variant ?? "primary";
+  const pad = () => (props.compact ? "px-4 py-[3px]" : "px-5 py-2.5");
   const box = () => {
     switch (variant()) {
       case "primary":
-        return "rounded-full bg-ink px-5 py-2.5 active:opacity-70";
+        return `rounded-full bg-stamp ${pad()} active:opacity-70`;
       case "secondary":
       case "destructive":
         return "rounded-full border border-group-edge bg-control px-4 py-2 active:opacity-60";
       default:
-        return "rounded-full px-4 py-2.5 active:opacity-60";
+        return `rounded-full bg-field ${pad()} active:opacity-60`;
     }
   };
   return (
@@ -226,15 +244,14 @@ export function ActionButton(props: {
       <Text
         class={
           variant() === "primary"
-            ? "text-paper"
-            : variant() === "secondary"
-              ? "text-ink"
-              : variant() === "destructive"
-                ? "text-stamp"
-                : "text-ink-soft"
+            ? "text-on-fill"
+            : variant() === "destructive"
+              ? "text-stamp"
+              : "text-ink"
         }
         style={{
-          fontSize: variant() === "secondary" || variant() === "destructive" ? 13.5 : 14.5,
+          fontSize:
+            props.compact || variant() === "secondary" || variant() === "destructive" ? 13.5 : 14.5,
           fontWeight: variant() === "primary" ? "600" : "500",
         }}
       >
@@ -289,10 +306,48 @@ export function SyncStatus(props: { size?: "small" | "regular"; class?: string }
   return (
     <View class={`flex-row items-center ${regular() ? "gap-1.5" : "gap-2"} ${props.class ?? ""}`}>
       <View class={`rounded-full ${tone()}`} style={{ width: 7, height: 7 }} />
-      <Text class="flex-1 truncate text-ink-faint" style={{ fontSize: regular() ? 13 : 12 }}>
+      <Text class="shrink truncate text-ink-faint" style={{ fontSize: regular() ? 13 : 12 }}>
         {syncStatus()}
       </Text>
     </View>
+  );
+}
+
+/** A minute's tick, for words that say how long ago something was. */
+const minute = signal(0);
+let ticking = false;
+const tick = () => {
+  if (ticking) return;
+  ticking = true;
+  setInterval(() => minute.set(minute() + 1), 30_000);
+};
+
+/** "Synced just now", "Synced 2 minutes ago", "Synced 3 hours ago". */
+export const syncedAgo = () => {
+  minute();
+  const at = lastSynced();
+  if (at === null) return "";
+  const min = Math.floor((Date.now() - at) / 60_000);
+  if (min < 1) return "Synced just now";
+  if (min < 60) return `Synced ${min} minute${min === 1 ? "" : "s"} ago`;
+  const h = Math.floor(min / 60);
+  return `Synced ${h} hour${h === 1 ? "" : "s"} ago`;
+};
+
+/**
+ * The phone Library's last line, under the Trash: when it last synced
+ * while all is well; offline, a failed sync or changes waiting otherwise,
+ * with the sync line's dot.
+ */
+export function SyncCaption() {
+  tick();
+  const quiet = () => !offline() && !syncError() && !outbox().length;
+  return (
+    <If when={quiet()} else={<SyncStatus />}>
+      <Text testID="sync-caption" class="text-ink-faint" style={{ fontSize: 13 }}>
+        {syncing() && !lastSynced() ? "Syncing…" : syncedAgo()}
+      </Text>
+    </If>
   );
 }
 
@@ -360,11 +415,13 @@ export function BottomEdge(props: { height: number }) {
 export function TopEdge(props: {
   /** The page has a large title: blur only under the bar, not over the title. */
   largeTitle?: boolean;
+  /** The page's layout: when it changes, its scroll view is another (`ScrollEdge`). */
+  layout?: string;
 }) {
   // A transparent header leaves the page's inset at the status bar: add the
   // bar's own height (54 points on iOS 26) and room for the fade.
   // iOS 26: the system's own edge, under the navigation bar.
-  if (nativeScrollEdges) return <ScrollEdge edge="top" />;
+  if (nativeScrollEdges) return <ScrollEdge edge="top" layout={props.layout} />;
   const insets = safeAreaInsets();
   return (
     <View

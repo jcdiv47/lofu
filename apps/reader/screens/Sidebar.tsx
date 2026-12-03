@@ -1,7 +1,7 @@
 import type { TouchProps, ViewStyle } from "nsh";
-import { PanResponder, Scroll, signal, Text, View } from "nsh";
+import { cleanup, effect, PanResponder, Scroll, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { focusRing, Icon, type IconName, SyncStatus } from "../components/ui";
+import { focusRing, Icon, type IconName, SyncStatus, syncStatus } from "../components/ui";
 import { newCollectionPrompt, showSourceMenu } from "../lib/actions";
 import { fonts, glyphColors, look } from "../lib/look";
 import {
@@ -16,9 +16,12 @@ import {
   type BookmarkType,
   countFor,
   moveCollectionTo,
+  offline,
+  outbox,
   type Source,
   sameSource,
   sync,
+  syncError,
   syncing,
   typeTitles,
 } from "../lib/store";
@@ -63,18 +66,15 @@ export type Live<T> = T | (() => T);
 export const read = <T,>(v: Live<T>): T => (typeof v === "function" ? (v as () => T)() : v);
 
 /** A sidebar row's height and the gap under it: where a dragged collection lands. */
-const ROW = 33;
+const ROW = 31;
 
 /**
- * Where the library can be looked at from, in the desktop's sidebar: the
- * fixed views and the Trash, then collections, filters and tags under
- * headings that fold their section away when clicked (phones have `Home`).
+ * Where the library can be looked at from, in the desktop's sidebar: All
+ * Bookmarks, Unsorted, Favorites and Highlights, then collections and tags
+ * under headings that fold their section away when clicked, and the Trash
+ * last (phones have `Home`). Settings are in the app menu (⌘,).
  */
-export function Sources(props: {
-  selected: () => Source | null;
-  onSelect: (s: Source) => void;
-  onSettings: () => void;
-}) {
+export function Sources(props: { selected: () => Source | null; onSelect: (s: Source) => void }) {
   // On glass, selection and hover darken what's behind instead of covering it.
   const row = (
     source: Source,
@@ -107,24 +107,22 @@ export function Sources(props: {
             : undefined
         }
         {...(drag?.handlers ?? {})}
-        class={`h-8 flex-row items-center gap-2.5 rounded-lg px-2.5 hover:bg-ink/5 active:bg-ink/9 ${focusRing} ${
-          active() ? "bg-ink/9 hover:bg-ink/9" : ""
+        class={`flex-row items-center rounded-lg hover:bg-ink/5 active:bg-ink/9 ${focusRing} ${
+          active() ? "bg-ink/8 hover:bg-ink/8" : ""
         }`}
-        style={drag?.style()}
+        style={{ height: 30, gap: 7, paddingLeft: 6, paddingRight: 10, ...drag?.style() }}
       >
-        <Icon
-          name={icon}
-          size={15}
-          color={read(color)}
-          class={active() ? "tint-stamp" : "tint-ink-soft"}
-        />
+        {/* The icons' lane: the headings' text starts at its left edge. */}
+        <View class="items-center justify-center" style={{ width: 22, height: 20 }}>
+          <Icon name={icon} size={17} color={read(color)} />
+        </View>
         <Text
           class="flex-1 truncate text-ink"
-          style={{ fontSize: 13.5, fontWeight: active() ? "600" : "400" }}
+          style={{ fontSize: 13, fontWeight: active() ? "500" : "400" }}
         >
           {read(label)}
         </Text>
-        <Text class="text-ink-faint" style={{ fontSize: 12, fontVariant: ["tabular-nums"] }}>
+        <Text class="text-ink-faint" style={{ fontSize: 11, fontVariant: ["tabular-nums"] }}>
           {countFor(source) || ""}
         </Text>
       </View>
@@ -140,7 +138,7 @@ export function Sources(props: {
     label: Live<string>,
     add?: { label: string; testID: string; run: () => void },
   ) => (
-    <View class="mx-2 mt-4 mb-0.5 flex-row items-center gap-1">
+    <View class="mx-2 flex-row items-center" style={{ paddingTop: 10, height: 30 }}>
       {/* A disclosure: screen readers hear whether it's open (`Button` has no `expanded`). */}
       <View
         role="button"
@@ -148,13 +146,12 @@ export function Sources(props: {
         accessibilityState={{ expanded: !isCollapsed(section) }}
         testID={`section-${section}`}
         onPress={() => toggleSection(section)}
-        class={`flex-1 flex-row items-center rounded-lg px-2.5 py-1 hover:bg-ink/5 active:bg-ink/9 ${focusRing}`}
+        // Its text in the icons' lane, as the design lines headings up with the rows' icons.
+        class={`flex-1 flex-row items-center self-stretch rounded-md hover:bg-ink/5 active:bg-ink/9 ${focusRing}`}
+        style={{ paddingLeft: 6 }}
       >
-        <Text
-          class="flex-1 text-ink-faint"
-          style={{ fontSize: 11, fontWeight: "600", letterSpacing: 0.6 }}
-        >
-          {read(label).toUpperCase()}
+        <Text class="flex-1 text-ink-faint" style={{ fontSize: 11, fontWeight: "600" }}>
+          {read(label)}
         </Text>
       </View>
       {add ? (
@@ -162,9 +159,11 @@ export function Sources(props: {
           accessibilityLabel={add.label}
           testID={add.testID}
           onPress={add.run}
-          class={`h-6 w-6 items-center justify-center rounded-lg hover:bg-ink/5 active:bg-ink/9 ${focusRing}`}
+          // Its glyph in the counts' lane, in the stamp: the section's one action.
+          class={`h-6 w-6 items-center justify-center rounded-md hover:bg-ink/5 active:bg-ink/9 ${focusRing}`}
+          style={{ marginRight: 2 }}
         >
-          <Icon name="plus" size={13} class="tint-ink-faint" />
+          <Icon name="plus" size={12} class="tint-stamp" />
         </Button>
       ) : null}
     </View>
@@ -216,9 +215,19 @@ export function Sources(props: {
     <View class="flex-1">
       <Scroll class="flex-1" contentClass="pb-4">
         <View class="gap-px px-2">
-          {row({ kind: "all" }, "all", "All bookmarks", "source-all")}
-          {row({ kind: "unsorted" }, "inbox", "Unsorted", "source-unsorted")}
-          {row({ kind: "trash" }, "trash", "Trash", "source-trash")}
+          {row({ kind: "all" }, "all", "All Bookmarks", "source-all", tint.library)}
+          {row({ kind: "unsorted" }, "inbox", "Unsorted", "source-unsorted", tint.trash)}
+          <Each of={filters().filter((f) => f.source.kind !== "type")} key={(f) => f.label}>
+            {(f) =>
+              row(
+                f().source,
+                f().icon,
+                () => f().label,
+                `source-${f().label.toLowerCase()}`,
+                () => f().color,
+              )
+            }
+          </Each>
         </View>
         {heading("collections", "Collections", {
           label: "New collection",
@@ -235,7 +244,7 @@ export function Sources(props: {
                   "folder",
                   () => c().name,
                   `collection-${c().id}`,
-                  undefined,
+                  tint.folder,
                   draggable(c().id, i),
                 )
               }
@@ -254,56 +263,66 @@ export function Sources(props: {
             </If>
           </View>
         </If>
-        {heading("filters", "Filters")}
-        <If when={!isCollapsed("filters")}>
-          <View class="gap-px px-2">
-            <Each of={filters()} key={(f) => f.label}>
-              {(f) =>
-                row(
-                  f().source,
-                  f().icon,
-                  () => f().label,
-                  `source-${f().label.toLowerCase()}`,
-                  () => f().color,
-                )
-              }
-            </Each>
-          </View>
-        </If>
+        {/* The kinds of page are in the toolbar's Filter menu, not here. */}
         <If when={sortedTags().length}>
-          {heading("tags", () => `Tags (${sortedTags().length})`)}
+          {heading("tags", "Tags")}
           <If when={!isCollapsed("tags")}>
             <View class="gap-px px-2">
               <Each of={sortedTags()} key={(t) => t.name}>
-                {(t) => row({ kind: "tag", name: t().name }, "hash", () => t().name)}
+                {(t) =>
+                  row({ kind: "tag", name: t().name }, "hash", () => t().name, undefined, tint.tag)
+                }
               </Each>
             </View>
           </If>
         </If>
+        {/* The Trash last, apart from the rest. */}
+        <View class="gap-px px-2" style={{ paddingTop: 14 }}>
+          {row({ kind: "trash" }, "trash", "Trash", "source-trash", tint.trash)}
+        </View>
       </Scroll>
-      {/* Sync status and settings, at the foot of the sidebar. The status is
-          the sync button too: it says how syncing goes, so it starts one
-          (the Mac's toolbar has none; ⌘R does it too). */}
-      <View class="flex-row items-center gap-2 border-t border-ink/7 py-2.5 pr-3 pl-1.5">
+      <SyncFoot />
+    </View>
+  );
+}
+
+/**
+ * The sidebar's foot: empty while sync is fine. Offline, a failed sync or
+ * changes waiting to be sent show there, as a pill that tries again (⌘R
+ * too); a sync that takes a while shows a faint "Syncing…". When it last
+ * synced is in Settings.
+ */
+function SyncFoot() {
+  const slow = signal(false);
+  effect(() => {
+    if (!syncing()) {
+      slow.set(false);
+      return;
+    }
+    const timer = setTimeout(() => slow.set(true), 3000);
+    cleanup(() => clearTimeout(timer));
+  });
+  const shown = () => offline() || !!syncError() || outbox().length > 0 || slow();
+  return (
+    <View
+      testID="sync-foot"
+      // Says how sync goes even while the foot is empty.
+      accessibilityLabel={syncStatus()}
+      class="px-2.5"
+      style={{ minHeight: 12, paddingBottom: 10 }}
+    >
+      <If when={shown()}>
         <Button
-          accessibilityLabel="Sync now"
+          accessibilityLabel={`${syncStatus()}. Sync now`}
           testID="sidebar-sync"
           disabled={syncing()}
           onPress={() => void sync()}
-          class={`h-7 min-w-0 flex-1 flex-row items-center gap-1.5 rounded-full px-1.5 hover:bg-ink/5 active:opacity-60 ${focusRing}`}
+          class={`h-7 flex-row items-center gap-1.5 self-start rounded-full bg-ink/6 px-2.5 hover:bg-ink/9 active:opacity-60 ${focusRing}`}
+          style={{ maxWidth: "100%" }}
         >
-          <SyncStatus class="min-w-0 flex-1" />
-          <Icon name="refresh" size={12} class="tint-ink-faint" />
+          <SyncStatus class="min-w-0 shrink" />
         </Button>
-        <Button
-          accessibilityLabel="Settings"
-          testID="settings"
-          onPress={props.onSettings}
-          class={`h-7 w-7 items-center justify-center rounded-full hover:bg-ink/5 active:opacity-60 ${focusRing}`}
-        >
-          <Icon name="settings" size={16} />
-        </Button>
-      </View>
+      </If>
     </View>
   );
 }

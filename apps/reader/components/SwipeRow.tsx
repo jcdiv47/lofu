@@ -19,6 +19,7 @@ import {
   showBookmarkMenu,
 } from "../lib/actions";
 import type { Bookmark } from "../lib/api";
+import { glyphColors, look } from "../lib/look";
 import { glideNext } from "../lib/motion";
 import { inTrash, restoreBookmark } from "../lib/store";
 import { BookmarkHeadline, BookmarkRow, type Shows } from "./BookmarkCard";
@@ -61,8 +62,8 @@ function shown(x: number, trail: number) {
 function Action(props: {
   icon: IconName;
   label: string;
-  /** The button's fill, a token's `bg-*` class (the system's action colors). */
-  tone: "bg-action-info" | "bg-action-destructive" | "bg-action-neutral";
+  /** The button's fill: the palette's, muted as the design's swipe actions. */
+  tone: string;
   /** With where it was pressed, which a menu it opens points from. */
   onPress: (e?: PressEvent) => void;
   testID?: string;
@@ -77,8 +78,8 @@ function Action(props: {
       style={{ width: SLOT }}
     >
       <View
-        class={`items-center justify-center rounded-full ${props.tone}`}
-        style={{ width: BUTTON, height: BUTTON }}
+        class="items-center justify-center rounded-full"
+        style={{ width: BUTTON, height: BUTTON, backgroundColor: props.tone }}
       >
         <Icon name={props.icon} size={23} class="tint-on-fill" />
       </View>
@@ -182,16 +183,16 @@ export function SwipeRow(props: {
               <Action
                 icon="folder"
                 label="Move"
-                tone="bg-action-info"
+                tone={glyphColors.folder}
                 testID="swipe-move"
                 onPress={then((at) => void chooseDestination(b(), at))}
               />
             }
           >
             <Action
-              icon="restore"
-              label="Put back"
-              tone="bg-action-info"
+              icon="undo"
+              label="Put Back"
+              tone={look().tag}
               testID="swipe-restore"
               onPress={then(() => {
                 glideNext();
@@ -204,11 +205,19 @@ export function SwipeRow(props: {
           class="absolute top-0 right-0 bottom-0 flex-row items-center justify-end pr-2.5"
           style={{ width: trail() }}
         >
+          {/* More, Share, then Delete outermost, as Mail has them. */}
+          <Action
+            icon="more"
+            label="More"
+            tone={glyphColors.trash}
+            testID="swipe-more"
+            onPress={then((at) => void showBookmarkMenu(b(), { at }))}
+          />
           <If when={canShare()}>
             <Action
               icon="share"
-              label="Share…"
-              tone="bg-action-info"
+              label="Share"
+              tone={glyphColors.folder}
               testID="swipe-share"
               onPress={then(() => shareBookmark(b()))}
             />
@@ -216,16 +225,9 @@ export function SwipeRow(props: {
           <Action
             icon="trash"
             label="Delete"
-            tone="bg-action-destructive"
+            tone={look().stamp}
             testID="swipe-delete"
             onPress={() => void remove()}
-          />
-          <Action
-            icon="more"
-            label="More"
-            tone="bg-action-neutral"
-            testID="swipe-more"
-            onPress={then((at) => void showBookmarkMenu(b(), { at }))}
           />
         </View>
       </If>
