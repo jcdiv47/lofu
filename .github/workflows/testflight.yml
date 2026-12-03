@@ -51,7 +51,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  BUN_VERSION: 1.4.4
+  BUN_VERSION: 1.4.5
   NSH_VERSION: v0.8.0
   APP_ID: "6840040415"
   BUNDLE_ID: dev.jcdiv47.lofu

@@ -12,8 +12,8 @@
   "dependencies": {
     "@hono/zod-openapi": "^1.6.3",
     "@lofu/shared": "workspace:*",
-    "defuddle": "^0.19.6",
-    "hono": "^4.13.16",
+    "defuddle": "^0.19.13",
+    "hono": "^4.13.23",
     "linkedom": "^0.18.15",
     "mathjax-full": "3.2.2",
     "zod": "^4.6.7"
