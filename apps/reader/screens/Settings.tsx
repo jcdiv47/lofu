@@ -98,7 +98,7 @@ function useConnection(onDone: () => void) {
       return;
     }
     if (!s.token) {
-      error.set(`Paste a token from \`${TOKEN_COMMAND}\`.`);
+      error.set(`Paste a token from “${TOKEN_COMMAND}” on the server.`);
       return;
     }
     busy.set(true);
@@ -216,9 +216,9 @@ export function Connect(props: { onDone: () => void; onCancel?: () => void; firs
           </View>
         </View>
         <Text class="px-5 text-ink-faint" style={{ fontSize: 13, lineHeight: 18 }}>
-          {`Make a token on the server with \`${TOKEN_COMMAND}\`.${
-            platform.os === "ios" ? " The share extension uses this login too." : ""
-          }`}
+          Make a token on the server with{" "}
+          <Text style={{ fontFamily: fonts.mono, fontSize: 12 }}>{TOKEN_COMMAND}</Text>.
+          {platform.os === "ios" ? " The share extension uses this login too." : ""}
         </Text>
       </View>
       <If when={c.error()}>
@@ -263,7 +263,8 @@ export function Connect(props: { onDone: () => void; onCancel?: () => void; firs
         {field("server", "https://lofu.example.com", macFieldClass, 28)}
         {field("token", "API token (lofu_…)", macFieldClass, 28)}
         <Text class="text-ink-faint" style={{ fontSize: 11.5, lineHeight: 16 }}>
-          {`A token comes from \`${TOKEN_COMMAND}\` on the server.`}
+          A token comes from <Text style={{ fontFamily: fonts.mono }}>{TOKEN_COMMAND}</Text> on the
+          server.
         </Text>
         <If when={c.error()}>
           <ErrorText testID="settings-error" text={c.error()} />

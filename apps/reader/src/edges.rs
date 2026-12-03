@@ -49,6 +49,10 @@ struct State {
     interaction: Option<(Retained<AnyObject>, Weak<AnyObject>)>,
     /// `top`: the controller given the scroll view.
     controller: Option<Weak<AnyObject>>,
+    /// `top`: the inset adjustment the scroll view takes from the one it
+    /// replaced. nsh sets a later scroll view's back to `never` as it lays
+    /// it out, so it is set again on every layout until it holds.
+    behavior: Option<isize>,
 }
 
 define_class!(
@@ -138,6 +142,10 @@ impl EdgeView {
             }
             let current = self.ivars().borrow().scroll.as_ref().and_then(|s| s.load());
             if current.is_some_and(|c| Retained::as_ptr(&c) == Retained::as_ptr(&scroll)) {
+                let want = self.ivars().borrow().behavior;
+                if let Some(want) = want {
+                    adopt_behavior(&controller, &root, &scroll, want);
+                }
                 return;
             }
             self.detach();
@@ -147,42 +155,15 @@ impl EdgeView {
                     // A scroll view made after the page's first (the library's
                     // layout changed) comes with no inset adjustment: nsh gives
                     // UIKit's automatic one only to those the page mounts with,
-                    // and the bar's height to the content with it. It takes
-                    // what the one it replaces had.
-                    //
-                    // The one it replaces is often gone by now (the list is
-                    // made again a frame before this component is), and the
-                    // controller's weak hold on it with it: the behavior the
-                    // page's first scroll view had is kept for that.
-                    let previous: Option<Retained<AnyObject>> =
-                        msg_send![&*controller, contentScrollViewForEdge: 1usize];
+                    // and the bar's height to the content with it, and sets a
+                    // later one's back to `never` as it lays it out. It takes
+                    // what the page's first had (the one it replaces is often
+                    // gone by now, and the controller's weak hold on it with
+                    // it), again on every layout until it holds.
                     let ours: isize = msg_send![&*scroll, contentInsetAdjustmentBehavior];
-                    let theirs = match previous {
-                        Some(p) if Retained::as_ptr(&p) != Retained::as_ptr(&scroll) => {
-                            let theirs: isize = msg_send![&*p, contentInsetAdjustmentBehavior];
-                            Some(theirs)
-                        }
-                        Some(_) => None,
-                        None => first_behavior(&controller, ours),
-                    };
-                    if let Some(theirs) = theirs
-                        && theirs != ours
-                    {
-                        let _: () = msg_send![&*scroll, setContentInsetAdjustmentBehavior: theirs];
-                        // Its content starts at the top of the inset it now
-                        // has (under the large title), not under the bar.
-                        // With the large title shown, as a page opens, even
-                        // if the list it replaces had been scrolled under the
-                        // bar: UIKit opens the title out as it follows.
-                        let offset: NSPoint = msg_send![&*scroll, contentOffset];
-                        if offset.y == 0.0 {
-                            let inset: Insets = msg_send![&*scroll, contentInset];
-                            let top = NSPoint {
-                                x: offset.x,
-                                y: -(tallest_top(&controller, &root, &scroll) + inset.top),
-                            };
-                            let _: () = msg_send![&*scroll, setContentOffset: top];
-                        }
+                    if let Some(first) = first_behavior(&controller, ours) {
+                        adopt_behavior(&controller, &root, &scroll, first);
+                        state.behavior = Some(first);
                     }
                     // NSDirectionalRectEdgeTop
                     let _: () = msg_send![&*controller, setContentScrollView: &*scroll, forEdge: 1usize];
@@ -231,6 +212,7 @@ impl EdgeView {
             // The controller keeps the scroll view: it's the page's own, and
             // a component made again for the same page may have set it already.
             state.controller = None;
+            state.behavior = None;
         }
     }
 }
@@ -286,6 +268,35 @@ unsafe fn tallest_top(controller: &Retained<AnyObject>, root: &AnyObject, scroll
             }
         }
     })
+}
+
+/// Gives `scroll` the inset adjustment `behavior` (when it hasn't it), its
+/// content starting at the top of the inset it now has (under the large
+/// title), not under the bar. With the large title shown, as a page opens,
+/// even if the list it replaces had been scrolled under the bar: UIKit
+/// opens the title out as it follows.
+unsafe fn adopt_behavior(
+    controller: &Retained<AnyObject>,
+    root: &AnyObject,
+    scroll: &AnyObject,
+    behavior: isize,
+) {
+    unsafe {
+        let ours: isize = msg_send![scroll, contentInsetAdjustmentBehavior];
+        if ours == behavior {
+            return;
+        }
+        let _: () = msg_send![scroll, setContentInsetAdjustmentBehavior: behavior];
+        let offset: NSPoint = msg_send![scroll, contentOffset];
+        if offset.y == 0.0 {
+            let inset: Insets = msg_send![scroll, contentInset];
+            let top = NSPoint {
+                x: offset.x,
+                y: -(tallest_top(controller, root, scroll) + inset.top),
+            };
+            let _: () = msg_send![scroll, setContentOffset: top];
+        }
+    }
 }
 
 /// `UIEdgeInsets`.
@@ -372,6 +383,14 @@ impl NativeComponent for ScrollEdge {
     }
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
+        // The page's layout changed (`layout`): its scroll view is another,
+        // which nothing else lays this view out again to find.
+        if name == "layout" {
+            self.view.attach();
+            // SAFETY: UIView's own method, on the main thread.
+            let _: () = unsafe { msg_send![&*self.view, setNeedsLayout] };
+            return;
+        }
         if name == "edge" {
             let edge = match value.and_then(JsonValue::as_str) {
                 Some("top") => Some(Edge::Top),

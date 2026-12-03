@@ -1203,7 +1203,8 @@ export function Reader(props: {
             }}
             styles={{
               root: { color: look().ink, fontFamily: fonts.serif },
-              selection: { backgroundColor: look().highlight },
+              // A pale stamp, so a selection never reads as a saved highlight.
+              selection: { backgroundColor: `${look().stamp}38` },
             }}
           />
         )}
@@ -1596,7 +1597,7 @@ function HighlightCard(props: { quote: string; onCopy: () => void; onRemove: () 
       onPress={onPress}
       class="h-11 items-center justify-center rounded-full bg-paper-deep active:opacity-60"
     >
-      <Text class="text-stamp" style={{ fontSize: 15 }}>
+      <Text class="text-stamp" style={{ fontFamily: "system-ui", fontSize: 15 }}>
         {label}
       </Text>
     </View>
@@ -1607,7 +1608,11 @@ function HighlightCard(props: { quote: string; onCopy: () => void; onRemove: () 
       class="gap-3 rounded-[24px] bg-card p-4"
       style={{ width: 262, boxShadow: look().menuShadow, borderCurve: "continuous" }}
     >
-      <Text class="px-1 text-ink" style={{ fontSize: 16, lineHeight: 21, numberOfLines: 4 }}>
+      <Text
+        class="px-1 text-ink"
+        // Over the article, which would lend it the reading serif.
+        style={{ fontFamily: "system-ui", fontSize: 16, lineHeight: 21, numberOfLines: 4 }}
+      >
         {`“${props.quote.trim()}”`}
       </Text>
       {button("Copy", props.onCopy, "copy-highlight")}
