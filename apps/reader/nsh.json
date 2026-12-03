@@ -55,8 +55,7 @@
   },
   "window": {
     "titleBar": {
-      "style": "hidden",
-      "height": 52
+      "style": "hidden"
     },
     "minSize": {
       "width": 800,

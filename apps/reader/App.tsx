@@ -101,7 +101,7 @@ const SYNC_EVERY = 5 * 60_000;
 const SIDEBAR = 240;
 /** The sidebar floats inset from the window's edges, as on macOS 26. */
 const INSET = 8;
-/** The hidden title bar's height: `nsh.json`'s `window.titleBar` says the same. */
+/** The window toolbar's height (the hidden title bar takes it from the toolbar). */
 const TOOLBAR = 52;
 
 /**
