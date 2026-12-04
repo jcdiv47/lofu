@@ -494,6 +494,16 @@ export const SyncResponse = z
   })
   .meta({ id: "SyncResponse" });
 
+export const Health = z
+  .object({
+    ok: z.boolean(),
+    version: z.string(),
+    commit: z.string(),
+    /** Whether Meilisearch answers; null when it isn't configured. */
+    search: z.boolean().nullable(),
+  })
+  .meta({ id: "Health" });
+
 /** A site, as typed (`example.com`, or an address on it); stored as its bare domain. */
 export const SiteDomain = z
   .string()

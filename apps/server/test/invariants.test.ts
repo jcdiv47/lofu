@@ -407,3 +407,31 @@ describe("extraction never stores junk as ok", () => {
       expect(detectBlockPage(t, `${x} ${"An article about it. ".repeat(40)}`)).toBeNull();
   });
 });
+
+describe("API shapes live in packages/shared/src/schemas.ts", () => {
+  test("every JSON request and 2xx response is a named schema", async () => {
+    const spec = (await api("GET", "/openapi.json")).data;
+    const inline: string[] = [];
+    for (const [path, item] of Object.entries<Record<string, any>>(spec.paths))
+      for (const [method, op] of Object.entries<any>(item)) {
+        const req = op.requestBody?.content?.["application/json"]?.schema;
+        if (req && !req.$ref) inline.push(`${method.toUpperCase()} ${path} request`);
+        for (const [code, r] of Object.entries<any>(op.responses ?? {})) {
+          const s = r.content?.["application/json"]?.schema;
+          if (code.startsWith("2") && s && !s.$ref)
+            inline.push(`${method.toUpperCase()} ${path} ${code}`);
+        }
+      }
+    expect(
+      inline,
+      "define the body in packages/shared/src/schemas.ts with .meta({ id }); the OpenAPI document and clients use it from there",
+    ).toEqual([]);
+  });
+
+  test("the server names no schemas of its own", () => {
+    const named = sourceFiles().filter((f) => /\.meta\(\{\s*id:/.test(read(f)));
+    expect(named.map(rel), "named API schemas belong in packages/shared/src/schemas.ts").toEqual(
+      [],
+    );
+  });
+});

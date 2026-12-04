@@ -276,7 +276,7 @@ Run the checks before opening a PR:
 
 ```sh
 bun run check                    # lint, typecheck and tests, plus the CLI, extension and reader checks for what you touched
-bun run check --all              # every check
+bun run check --all              # every check (--plan lists them without running)
 ```
 
 The architecture's invariants (one main-thread writer, every change bumps `seq`, append-only migrations, a bounded number of SQL shapes, block-page detection) are tests: [`apps/server/test/invariants.test.ts`](apps/server/test/invariants.test.ts). Meilisearch tests skip if `MEILI_URL` is unset.
