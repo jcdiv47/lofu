@@ -11,6 +11,7 @@
     "dev": "bun --watch apps/server/src/main.ts",
     "start": "bun apps/server/src/main.ts",
     "test": "bun test",
+    "check": "bun scripts/check.ts",
     "typecheck": "tsc -b && bun run --cwd apps/extension typecheck",
     "lint": "biome check .",
     "format": "biome format --write .",

@@ -8,7 +8,7 @@
  */
 const MAX_BLOCK_PAGE_CHARS = 600;
 
-const SIGNATURES: [RegExp, string][] = [
+export const SIGNATURES: [RegExp, string][] = [
   [/环境异常|完成验证后即可继续访问/, "WeChat verification page"],
   [/^just a moment\.{3}$/im, "Cloudflare challenge"],
   [/attention required!? \| cloudflare/i, "Cloudflare block page"],

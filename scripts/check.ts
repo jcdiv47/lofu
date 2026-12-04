@@ -1,0 +1,40 @@
+#!/usr/bin/env bun
+/**
+ * Runs every check the change needs, picked from the files it touches
+ * (against the merge base with origin/main, plus uncommitted and untracked
+ * files; see plan.ts).
+ *
+ *   bun run check [--all] [--plan]   (--all: every check; --plan: list them, run none)
+ */
+import { $ } from "bun";
+import { plan } from "./plan.ts";
+
+const base = (await $`git merge-base HEAD origin/main`.nothrow().quiet().text()).trim() || "HEAD";
+const changed = [
+  ...(await $`git diff --name-only ${base}`.quiet().text()).split("\n"),
+  ...(await $`git ls-files --others --exclude-standard`.quiet().text()).split("\n"),
+].filter(Boolean);
+const steps = plan(changed, process.argv.includes("--all"));
+
+if (process.argv.includes("--plan")) {
+  for (const s of steps) console.log(`${s.name}: ${s.run.join(" ")}`);
+  process.exit(0);
+}
+
+const failed: string[] = [];
+for (const s of steps) {
+  console.error(`\n── ${s.name}: ${s.run.join(" ")}`);
+  const p = Bun.spawnSync(s.run, { stdio: ["inherit", "inherit", "inherit"] });
+  if (p.exitCode !== 0) failed.push(s.name);
+}
+
+const summary = failed.length
+  ? `FAILED: ${failed.join(", ")}`
+  : `ok: ${steps.map((s) => s.name).join(", ")}`;
+console.error(`\n${summary}`);
+const screens = steps.flatMap((s) => (s.screens && !failed.includes(s.name) ? [s.screens] : []));
+if (screens.length)
+  console.error(
+    `UI regressions don't fail assertions; look at the screenshots in:\n  ${screens.join("\n  ")}`,
+  );
+process.exit(failed.length ? 1 : 0);

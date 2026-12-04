@@ -1,5 +1,6 @@
 import { SQLiteError } from "bun:sqlite";
-import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
+import { Health } from "@lofu/shared";
 import type { Context } from "hono";
 import { compress } from "hono/compress";
 import { cors } from "hono/cors";
@@ -96,17 +97,7 @@ export function createApp(ctx: AppContext) {
       summary: "Liveness, version, and whether Meilisearch answers (null: not configured)",
       security: [],
       responses: {
-        200: json(
-          z
-            .object({
-              ok: z.boolean(),
-              version: z.string(),
-              commit: z.string(),
-              search: z.boolean().nullable(),
-            })
-            .meta({ id: "Health" }),
-          "Up",
-        ),
+        200: json(Health, "Up"),
       },
     }),
     async (c) =>
