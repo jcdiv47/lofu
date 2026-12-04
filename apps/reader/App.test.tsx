@@ -1542,30 +1542,54 @@ test("desktop: the search box suggests conditions, their values, and recent sear
       [`GET ${S}/v1/search*`]: (r: { url: string }) => {
         const q = new URL(r.url).searchParams.get("q") ?? "";
         searches.push(q);
-        const hit = q.includes("#rust") ? [{ bookmark: library.bookmarks[0], snippet: null }] : [];
+        // "go" finds the one tagged rust, so `#` still offers it once the results are in.
+        const hit =
+          q === "go" || q.includes("#rust")
+            ? [{ bookmark: library.bookmarks[0], snippet: null }]
+            : [];
         return { body: { hits: hit, estimatedTotal: hit.length } };
       },
     },
   });
   await app.waitFor("text:Article a");
 
-  // Nothing typed: what to narrow by, and the most used tags.
+  // Nothing typed: the filter's toggles, with what each leaves, and the most used tags.
   await app.type("id:search", "");
   await app.waitFor("id:search-suggestions");
-  expect(app.texts()).toContain("Narrow by");
-  expect(app.shows("label:Without tags")).toBe(true);
-  expect(app.shows("label:#rust")).toBe(true);
+  expect(app.texts()).toContain("Filter");
+  expect(app.shows("label:Without tags, 2")).toBe(true);
+  expect(app.shows("label:#rust, 1")).toBe(true);
 
-  // `#` lists the tags as it's typed; picking one searches.
-  await app.type("id:search", "#");
-  await app.waitFor("id:suggest-tag:rust");
-  expect(app.texts()).toContain("Narrow your search");
+  // A toggle is a chip, not words: the panel stays open, the row checked, for another.
   await app.press("id:suggest-tag:rust");
-  expect(app.value("id:search")).toBe("#rust ");
+  await app.waitFor("id:filter-chip-tag:rust");
+  expect(app.value("id:search")).toBe("");
+  expect(app.shows("id:search-suggestions")).toBe(true);
+  expect(app.shows("label:#rust")).toBe(true);
+  await app.waitFor("text:1 bookmark");
+  // Clicked again, it's off: never twice.
+  await app.press("id:suggest-tag:rust");
+  await app.waitUntil(() => !app.shows("id:filter-chip-tag:rust"));
+  await app.waitFor("text:3 bookmarks");
+
+  // `#` lists the tags as it's typed; picking one makes it a chip and searches the words.
+  await app.type("id:search", "go #");
+  // The tags offered are of what the words found: wait for it before picking a row.
+  await app.waitUntil(() => searches.at(-1) === "go");
   await app.waitFor("text:1 found");
-  expect(searches).toEqual(["#rust"]);
-  expect(app.shows("id:search-suggestions")).toBe(false);
-  expect(app.storage()["search.recent.v1"]).toContain('"query":"#rust"');
+  await app.waitFor("id:suggest-tag:rust");
+  expect(app.texts()).toContain("Tags");
+  await app.press("id:suggest-tag:rust");
+  await app.waitFor("id:filter-chip-tag:rust");
+  expect(app.value("id:search")).toBe("go ");
+  await app.waitUntil(() => searches.at(-1) === "go #rust");
+  // Return remembers the search with its filter.
+  await app.submit("id:search");
+  await app.waitUntil(() =>
+    (app.storage()["search.recent.v1"] ?? "").includes('"query":"go #rust"'),
+  );
+  await app.press("id:filter-clear");
+  await app.waitUntil(() => !app.shows("id:filter-chip-tag:rust"));
 
   // A word searches as it's typed, and names collections and tags.
   await app.clear("id:search");
@@ -1580,7 +1604,7 @@ test("desktop: the search box suggests conditions, their values, and recent sear
   await app.press("id:suggest-submit");
   expect(app.storage()["search.recent.v1"]).toContain('"query":"home"');
   expect(searches.filter((q) => q === "home")).toEqual(["home"]);
-  // A condition being typed waits for its value; a space applies it.
+  // A condition being typed waits for its value; a space makes it a chip.
   await app.clear("id:search");
   await app.waitFor("text:3 bookmarks");
   const before = searches.length;
@@ -1589,9 +1613,10 @@ test("desktop: the search box suggests conditions, their values, and recent sear
   await app.wait(400); // past the search's 180 ms debounce
   expect(searches.length).toBe(before);
   await app.type("id:search", "st ");
-  await app.waitFor("text:1 found");
-  expect(searches.at(-1)).toBe("#rust");
-  await app.clear("id:search");
+  await app.waitFor("id:filter-chip-tag:rust");
+  expect(app.value("id:search")).toBe("");
+  await app.waitFor("text:1 bookmark");
+  await app.press("id:filter-chip-tag:rust");
   await app.waitFor("text:3 bookmarks");
   await app.type("id:search", "home");
   // The results redraw the panel: wait for them before picking a row.
@@ -1600,26 +1625,29 @@ test("desktop: the search box suggests conditions, their values, and recent sear
   await app.waitFor("text:Homelab");
   expect(app.value("id:search")).toBe("");
 
-  // The recent search comes back, and runs again.
+  // The recent search comes back in words, and runs again with its filter.
   await app.type("id:search", "");
-  await app.waitFor("id:suggest-recent:#rust");
-  await app.press("id:suggest-recent:#rust");
-  await app.waitFor("text:1 found");
-  expect(searches.at(-1)).toBe("#rust");
+  await app.waitFor("id:suggest-recent:go #rust");
+  expect(app.texts()).toContain("go · #rust");
+  await app.press("id:suggest-recent:go #rust");
+  await app.waitFor("id:filter-chip-tag:rust");
+  expect(app.value("id:search")).toBe("go ");
+  await app.waitUntil(() => searches.at(-1) === "go #rust");
 });
 
-test("desktop: the filter button narrows what the search found", async () => {
+test("desktop: the filter button shows the filter's toggles, the same as the toolbar's", async () => {
   const app = await open("./App.tsx", { ...desktop, network: readable });
   await app.waitFor("text:Article a");
   await app.press("id:search-filters");
   await app.waitFor("id:search-suggestions");
-  expect(app.texts()).toContain("Narrow your search");
-  // Only what would leave something: no notes here, and words aren't typed.
+  expect(app.texts()).toContain("Filter");
+  // Only what would leave something: no notes here, and no words typed to match.
   expect(app.shows("id:suggest-note")).toBe(false);
   expect(app.shows("id:suggest-info")).toBe(false);
-  await app.press("id:suggest-type");
-  expect(app.value("id:search")).toBe("type:");
-  await app.waitFor("id:suggest-type:article");
+  await app.press("id:suggest-type:article");
+  await app.waitFor("id:filter-chip-type");
+  expect(app.value("id:search")).toBe("");
+  expect(app.shows("id:search-suggestions")).toBe(true);
 });
 
 test("a server whose database was replaced is synced again from the start", async () => {

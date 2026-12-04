@@ -17,8 +17,10 @@ import {
   pending,
 } from "../../../packages/shared/src/query";
 import type { Bookmark } from "../lib/api";
+import { combined, type ListFilter, lift, NO_FILTER } from "../lib/filters";
 import {
   applySuggestion,
+  filterRows,
   firstRowIsDefault,
   narrowed,
   recent,
@@ -26,20 +28,25 @@ import {
   type SuggestRow,
   suggestions,
   typing,
+  withoutTyping,
 } from "../lib/search";
 import { bookmarksIn, collections, type Source } from "../lib/store";
 import { setToolbarSuggesting } from "../lib/toolbar";
 import { SearchSuggestions } from "./SearchSuggestions";
 
 /**
- * The library's search box, as Raindrop's: what's typed (`query`) and what
- * the list shows (`applied`). A search runs as it's typed. On wide windows,
- * while the field has the keyboard, a panel under it suggests conditions,
- * their values, and recent searches (`lib/search.ts`); a condition still
- * being typed (`#ru`) waits for its value to be picked or a space, and a
- * search is remembered once it's committed (Return, a suggestion, a recent
- * search). The filter button opens the conditions that narrow the results
- * shown.
+ * The library's search box: what's typed (`query`), what the list shows
+ * (`applied`), and the page's filter (`lib/filters.ts`), which the box
+ * shares with the toolbar's *Filter*. A search runs as it's typed. On wide
+ * windows, while the field has the keyboard, a panel under it offers the
+ * recent searches and the filter's toggles, checked while on, and, as a
+ * condition is typed, its values (`lib/search.ts`). Whatever narrows (a
+ * toggle, a picked value, or a condition typed and finished with a space,
+ * `#rust `) leaves the field for the filter, whose chips show it; the field
+ * keeps the words. A condition still being typed (`#ru`) waits for its
+ * value, and a search is remembered, with its filter, once it's committed
+ * (Return, a suggestion, a recent search). Phones have no panel: the same
+ * toggles are pills over the keyboard (`pills`).
  */
 export function useSearchBox(o: {
   source: () => Source;
@@ -52,12 +59,17 @@ export function useSearchBox(o: {
   onSource?: (s: Source) => void;
   /** Puts the keyboard back in the field. */
   focusField: () => void;
+  /** The page's filter, which the box's toggles and finished conditions set. */
+  filter: () => ListFilter;
+  setFilter: (f: ListFilter) => void;
   /** The Mac's toolbar field: the keys come from it rather than the app's keymap. */
   nativeField: boolean;
 }) {
   const query = signal(o.initial ?? "");
   const applied = signal(o.initial ?? "");
   const open = signal(false);
+  /** Whether the field has the keyboard (phones: the pills show meanwhile). */
+  const focused = signal(false);
   const mode = signal<"suggest" | "narrow">("suggest");
   const active = signal(-1);
   const anchor = signal<ViewRef | Bounds | null>(null);
@@ -83,7 +95,10 @@ export function useSearchBox(o: {
     return q.slice(0, t.start) + q.slice(t.end);
   };
 
-  /** What the counts are of: the source, narrowed by the conditions already typed. */
+  /**
+   * What the counts are of: the source, narrowed by the conditions typed
+   * and not yet lifted into the filter (each row counts the filter itself).
+   */
   const base = (): Bookmark[] => {
     const q = query();
     const t = mode() === "suggest" ? typing(q) : null;
@@ -101,6 +116,7 @@ export function useSearchBox(o: {
           query: query(),
           mode: mode(),
           base: base(),
+          filter: o.filter(),
           collections: collections().map((c) => ({ id: c.id, name: c.name })),
           recent: recent(),
         })
@@ -114,9 +130,7 @@ export function useSearchBox(o: {
       open.set(true);
       untracked(() => {
         const q = query();
-        active.set(
-          firstRowIsDefault({ query: q, mode: m, base: [], collections: [], recent: [] }) ? 0 : -1,
-        );
+        active.set(firstRowIsDefault({ query: q, mode: m }) ? 0 : -1);
       });
     });
   const close = () =>
@@ -132,19 +146,32 @@ export function useSearchBox(o: {
       applied.set("");
     });
 
+  /**
+   * Moves the finished conditions of `q` (all of them with `done`, as Return
+   * finishes the last) into the filter; the field keeps the rest.
+   */
+  const lifted = (q: string, done = false) => {
+    const l = lift(done && q.trim() ? `${q.trimEnd()} ` : q, o.filter());
+    if (l.filter !== o.filter()) o.setFilter(l.filter);
+    return done ? l.query.trimEnd() : l.query;
+  };
+
   const commit = (q = query()) => {
+    let words = q;
     batch(() => {
+      words = lifted(q, true);
+      if (words !== query().trimEnd()) query.set(words ? `${words} ` : "");
       close();
-      apply(q);
+      apply(words);
     });
-    if (hasQuery(q)) remember(q);
+    const all = combined(words, o.filter());
+    if (hasQuery(all)) remember(all);
   };
 
   const pick = (row: SuggestRow) => {
     const a = row.action;
     switch (a.kind) {
-      case "replace":
-      case "append": {
+      case "replace": {
         const next = applySuggestion(query(), a);
         batch(() => {
           query.set(next);
@@ -154,12 +181,30 @@ export function useSearchBox(o: {
         if (!a.commit) o.focusField();
         return;
       }
-      case "query":
+      case "filter": {
+        // A chip, not words: the panel stays open for another.
         batch(() => {
-          query.set(`${a.query} `);
-          commit(a.query);
+          if (a.strip) {
+            const next = withoutTyping(query());
+            query.set(next);
+            apply(next);
+          }
+          o.setFilter(a.filter);
+          if (!o.live) show(mode());
+        });
+        if (!o.live) o.focusField();
+        return;
+      }
+      case "query": {
+        // A recent search: its words in the field, its conditions the filter.
+        const l = lift(`${a.query} `, NO_FILTER);
+        batch(() => {
+          o.setFilter(l.filter);
+          query.set(l.query);
+          commit(l.query);
         });
         return;
+      }
       case "submit":
         commit();
         return;
@@ -171,8 +216,10 @@ export function useSearchBox(o: {
 
   const onChange = (v: string) =>
     batch(() => {
-      query.set(v);
-      apply(o.live ? v : asTyped(v));
+      // A condition finished with a space becomes a chip (`#rust ` → #rust).
+      const next = /\s$/.test(v) && v.length > query().length ? lifted(v) : v;
+      query.set(next);
+      apply(o.live ? next : asTyped(next));
       if (!o.live) show("suggest");
     });
 
@@ -193,18 +240,20 @@ export function useSearchBox(o: {
   let blurTimer: ReturnType<typeof setTimeout> | undefined;
   const onFocus = (at?: ViewRef | Bounds) => {
     if (blurTimer) clearTimeout(blurTimer);
+    focused.set(true);
     if (at) anchor.set(at);
     if (!o.live && !open()) show("suggest");
   };
   const onBlur = () => {
     if (blurTimer) clearTimeout(blurTimer);
     blurTimer = setTimeout(() => {
+      focused.set(false);
       if (mode() === "suggest") close();
     }, 250);
   };
   cleanup(() => blurTimer && clearTimeout(blurTimer));
 
-  /** The filter button: the conditions that narrow what's shown, or closes them. */
+  /** The filter button (the web's): the filter's toggles, or closes them. */
   const toggleNarrow = (at?: ViewRef | Bounds) => {
     if (at) anchor.set(at);
     if (open() && mode() === "narrow") return close();
@@ -214,6 +263,23 @@ export function useSearchBox(o: {
       show("narrow");
     });
   };
+
+  /**
+   * Phones: the filter's toggles as pills, over the keyboard while the field
+   * has it (the wide window's panel, as the system's search tokens are).
+   */
+  const pills = computed(() =>
+    focused()
+      ? filterRows({
+          query: query(),
+          mode: "suggest",
+          base: base(),
+          filter: o.filter(),
+          collections: [],
+          recent: [],
+        })
+      : [],
+  );
 
   // The arrows move through the rows (Return reaches the field's submit,
   // which is `key("enter")`); the Mac's toolbar field hands them over
@@ -255,6 +321,9 @@ export function useSearchBox(o: {
     query,
     applied,
     open,
+    focused,
+    pills,
+    pick,
     onChange,
     onFocus,
     onBlur,

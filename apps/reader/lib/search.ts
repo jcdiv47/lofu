@@ -10,18 +10,30 @@ import {
 } from "../../../packages/shared/src/query";
 import type { IconName } from "../components/ui";
 import type { Bookmark } from "./api";
+import {
+  filterParts,
+  type ListFilter,
+  lift,
+  meets,
+  NO_FILTER,
+  type Toggle,
+  toggleChoices,
+  toggled,
+  toggledTag,
+} from "./filters";
 import { shortDate } from "./format";
 import { glyphColors } from "./look";
 import { timeFormat } from "./prefs";
 import { type BookmarkType, highlightCount, type Source, typeTitles } from "./store";
 
 /*
- * The search box's suggestions, as Raindrop's: with nothing typed, the
- * conditions that narrow the list (with how many each would leave) and the
- * recent searches; while a condition is typed (`#`, `type:`, `created:`),
- * its values; while a word is, a row that searches for it and the
- * collections and tags it names. The language itself is
- * packages/shared/src/query.ts, which the server understands too.
+ * The search box's suggestions: with nothing typed, the recent searches and
+ * *Filter*, toggles of what narrows the list (with how many each would
+ * leave, checked while on); while a condition is typed (`#`, `type:`,
+ * `created:`), its values, which join the filter too; while a word is, a
+ * row that searches for it and the collections and tags it names. The
+ * language itself is packages/shared/src/query.ts, which the server
+ * understands too.
  */
 
 /** Minutes east of UTC, for the server's `created:` days. */
@@ -89,9 +101,13 @@ export function remember(query: string, now = Date.now()) {
 export type SuggestAction =
   /** Replaces the token being typed (or follows the query); `commit` searches. */
   | { kind: "replace"; text: string; commit: boolean }
-  /** Adds a condition after the query. */
-  | { kind: "append"; text: string; commit: boolean }
-  /** Searches for this query. */
+  /**
+   * Narrows by this filter instead (`lib/filters.ts`): a chip, not words in
+   * the field. `strip` drops the token being typed (`#ru` once #rust is
+   * picked). The panel stays open, for another.
+   */
+  | { kind: "filter"; filter: ListFilter; strip: boolean }
+  /** Searches for this query (a recent one: its conditions go to the filter). */
   | { kind: "query"; query: string }
   /** Searches for what's typed. */
   | { kind: "submit" }
@@ -108,6 +124,8 @@ export interface SuggestRow {
   detail?: string;
   /** A row that runs with Return (`Search "…"`), drawn with ↵. */
   enter?: boolean;
+  /** A filter row that's on: checked, and a click turns it off. */
+  checked?: boolean;
   action: SuggestAction;
 }
 
@@ -121,10 +139,12 @@ export interface SuggestSection {
 export interface SuggestInput {
   /** The field's text. */
   query: string;
-  /** `narrow`: the filter button's list, of what narrows the results shown. */
+  /** `narrow`: the filter button's list (the web's), of what narrows the results shown. */
   mode: "suggest" | "narrow";
-  /** The bookmarks the counts are of: the source's, or the results. */
+  /** The bookmarks the counts are of: the source's, or what the words found. */
   base: Bookmark[];
+  /** What narrows the list now. */
+  filter: ListFilter;
   collections: { id: string; name: string }[];
   recent: Recent[];
   now?: Date;
@@ -142,6 +162,13 @@ export const TYPE_ICONS: Record<BookmarkType, IconName> = {
   document: "document",
 };
 
+const TOGGLE_ICONS: Record<Toggle, { icon: IconName; tint?: string }> = {
+  favorite: { icon: "star" },
+  highlights: { icon: "highlighter", tint: HIGHLIGHT_TINT },
+  note: { icon: "note", tint: NOTE_TINT },
+  notag: { icon: "hash" },
+};
+
 /** The token being typed: the last, unless a space follows it. */
 export function typing(query: string): Token | null {
   if (!query || /\s$/.test(query)) return null;
@@ -151,16 +178,22 @@ export function typing(query: string): Token | null {
 /** The query once a suggestion's text is put in; a committed one ends with a space. */
 export function applySuggestion(
   query: string,
-  action: Extract<SuggestAction, { kind: "replace" | "append" }>,
+  action: Extract<SuggestAction, { kind: "replace" }>,
 ): string {
-  const t = action.kind === "replace" ? typing(query) : null;
+  const t = typing(query);
   const tail = action.commit ? " " : "";
   if (t) return `${query.slice(0, t.start)}${action.text}${tail}${query.slice(t.end)}`;
   const lead = query.trim() ? `${query.trimEnd()} ` : "";
   return `${lead}${action.text}${tail}`;
 }
 
-const quoted = (s: string) => (/\s/.test(s) ? `"${s}"` : s);
+/** The query without the token being typed (a picked value replaces it as a chip). */
+export function withoutTyping(query: string): string {
+  const t = typing(query);
+  if (!t) return query;
+  const rest = `${query.slice(0, t.start)}${query.slice(t.end)}`.trimEnd();
+  return rest ? `${rest} ` : "";
+}
 
 const tagCounts = (list: Bookmark[]) => {
   const c = new Map<string, number>();
@@ -178,207 +211,179 @@ const monthTitle = (key: string) => {
   return new Date(y!, m! - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
 };
 
+/**
+ * A recent search as words: what was typed, then its conditions by name
+ * (`rust · Videos · #homelab`), rather than the query's syntax.
+ */
+export function recentTitle(query: string): string {
+  const { query: words, filter } = lift(`${query} `, NO_FILTER);
+  return [words.trim(), ...filterParts(filter).map((p) => p.label)].filter(Boolean).join(" · ");
+}
+
 const recentRows = (list: Recent[], now: Date): SuggestRow[] =>
   list.map((r) => ({
     key: `recent:${r.query}`,
     icon: "clock",
-    label: r.query,
+    label: recentTitle(r.query),
     detail: shortDate(new Date(r.at).toISOString(), now, timeFormat()),
     action: { kind: "query", query: r.query },
   }));
 
 /** The recent searches the empty box offers. */
 const RECENT_SHOWN = 3;
-/** The tags *Narrow by* offers, the most used first. */
+/** The kinds of page *Filter* offers, the most common first (and the one picked). */
+const TYPES_SHOWN = 3;
+/** The tags *Filter* offers, the most used first (and the ones picked). */
 const TAGS_SHOWN = 5;
 
+/** How many of `base` a filter leaves. */
+const leaves = (base: Bookmark[], f: ListFilter) => base.filter((b) => meets(f, b)).length;
+
+/** A row that turns a filter on (with how many it'd leave) or, checked, off. */
+function filterRow(
+  input: SuggestInput,
+  o: {
+    key: string;
+    icon: IconName;
+    tint?: string;
+    label: string;
+    on: boolean;
+    /** The filter with it on, and with it off. */
+    with: ListFilter;
+    without: ListFilter;
+    strip?: boolean;
+  },
+): SuggestRow & { count: number } {
+  const count = leaves(input.base, o.with);
+  return {
+    key: o.key,
+    icon: o.icon,
+    tint: o.tint,
+    label: o.label,
+    checked: o.on,
+    count,
+    ...(o.on ? {} : { detail: count.toLocaleString() }),
+    action: { kind: "filter", filter: o.on ? o.without : o.with, strip: o.strip ?? false },
+  };
+}
+
+const typeRow = (input: SuggestInput, t: BookmarkType, strip = false) => {
+  const f = input.filter;
+  return filterRow(input, {
+    key: `type:${t}`,
+    icon: TYPE_ICONS[t],
+    label: typeTitles[t] ?? t,
+    on: f.type === t,
+    with: { ...f, type: t },
+    without: { ...f, type: null },
+    strip,
+  });
+};
+
+const tagRow = (input: SuggestInput, t: string, strip = false) => {
+  const f = input.filter;
+  const on = f.tags.includes(t);
+  return filterRow(input, {
+    key: `tag:${t}`,
+    icon: "hash",
+    label: `#${t}`,
+    on,
+    with: on ? f : toggledTag(f, t),
+    without: on ? toggledTag(f, t) : f,
+    strip,
+  });
+};
+
 /**
- * The empty box's *Narrow by*: the conditions a library is most often
- * narrowed by, each a click that applies it, then its most used tags. The
- * conditions are words in the query too (`type:video`, `#homelab`), which
- * the box suggests values for as they're typed.
+ * *Filter*: what a library is most often narrowed by, each a toggle with how
+ * many it would leave (checked while it's on, a click turns it off): the
+ * commonest kinds of page, favorites, highlights, notes, untagged, this
+ * year, then the most used tags. The same filter as the toolbar's *Filter*,
+ * whose chips show what's on. Also what phones show as pills over the
+ * keyboard. Rows that would leave nothing are left out, unless they're on.
  */
-function narrowByRows(input: SuggestInput, now: Date): SuggestRow[] {
-  const { base } = input;
+export function filterRows(input: SuggestInput, now = input.now ?? new Date()): SuggestRow[] {
+  const { base, filter: f } = input;
   const types = new Map<BookmarkType, number>();
   for (const b of base) types.set(b.type, (types.get(b.type) ?? 0) + 1);
-  const shownTypes = (["article", "video"] as BookmarkType[]).filter((t) => types.get(t));
-  const condition = (
-    key: string,
-    icon: IconName,
-    label: string,
-    text: string,
-    has: boolean,
-    tint?: string,
-  ): SuggestRow[] =>
-    has ? [{ key, icon, label, tint, action: { kind: "append", text, commit: true } }] : [];
+  const shownTypes = [...types.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, TYPES_SHOWN)
+    .map(([t]) => t);
+  if (f.type && !shownTypes.includes(f.type)) shownTypes.push(f.type);
   const year = String(now.getFullYear());
-  return [
-    ...shownTypes.map(
-      (t): SuggestRow => ({
-        key: `type:${t}`,
-        icon: TYPE_ICONS[t],
-        label: typeTitles[t] ?? t,
-        action: { kind: "append", text: `type:${t}`, commit: true },
-      }),
-    ),
-    ...condition(
-      "favorite",
-      "star",
-      "Favorites",
-      "favorite:true",
-      base.some((b) => b.favorite),
-    ),
-    ...condition(
-      "highlights",
-      "highlighter",
-      "With highlights",
-      "highlights:true",
-      base.some((b) => highlightCount(b.id) > 0),
-    ),
-    ...condition(
-      "note",
-      "note",
-      "With a note",
-      "note:true",
-      base.some((b) => !!b.note?.trim()),
-    ),
-    ...condition(
-      "notag",
-      "hash",
-      "Without tags",
-      "notag:true",
-      base.some((b) => !b.tags.length),
-    ),
-    ...condition(
-      "created",
-      "calendar",
-      "Saved this year",
-      `created:${year}`,
-      base.some((b) => b.createdAt.startsWith(year)),
-    ),
-    ...[...tagCounts(base).entries()]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .slice(0, TAGS_SHOWN)
-      .map(
-        ([t]): SuggestRow => ({
-          key: `tag:${t}`,
-          icon: "hash",
-          label: `#${t}`,
-          action: { kind: "append", text: `#${quoted(t)}`, commit: true },
-        }),
-      ),
-  ];
-}
-
-/** Raindrop's *Suggested* (or, for the filter button, *Narrow your search*) rows. */
-function conditionRows(input: SuggestInput): SuggestRow[] {
-  const { base, mode } = input;
-  const narrowing = mode === "narrow";
-  const words = parseQuery(input.query).text;
-  const tags = tagCounts(base).size;
-  const notes = base.filter((b) => !!b.note?.trim()).length;
-  const highlights = base.filter((b) => highlightCount(b.id) > 0).length;
-  const types = new Set(base.map((b) => b.type)).size;
-  const months = new Set(base.map(monthKey)).size;
-  const untagged = base.filter((b) => b.tags.length === 0).length;
-  // `info:` and `link:` take the words typed, when there are some.
-  const rest = parseQuery(input.query).terms.map(formatTerm).join(" ");
-  const within = (kind: "info" | "link") => {
-    if (!words)
-      return { count: undefined, action: { kind: "append", text: `${kind}:`, commit: false } };
-    const term = { kind, text: words, not: false } as const;
-    const count = base.filter((b) => matchesTerm(asMatchable(b), term)).length;
-    const query = `${rest ? `${rest} ` : ""}${kind}:${quoted(words)}`;
-    return { count, action: { kind: "query", query } };
-  };
-  const info = within("info");
-  const link = within("link");
-  const rows: (SuggestRow & { count?: number })[] = [
-    {
-      key: "tag",
-      icon: "hash",
-      label: "Tag",
-      count: tags,
-      action: { kind: "append", text: "#", commit: false },
-    },
-    {
-      key: "note",
-      icon: "note",
-      tint: NOTE_TINT,
-      label: "Notes",
-      count: notes,
-      action: { kind: "append", text: "note:true", commit: true },
-    },
-    {
-      key: "highlights",
-      icon: "highlighter",
-      tint: HIGHLIGHT_TINT,
-      label: "Highlights",
-      count: highlights,
-      action: { kind: "append", text: "highlights:true", commit: true },
-    },
-    {
-      key: "type",
-      icon: "filter",
-      label: "Type",
-      count: types,
-      action: { kind: "append", text: "type:", commit: false },
-    },
-    {
+  const yearOn = f.created === year;
+  const tags = [...tagCounts(base).entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, TAGS_SHOWN)
+    .map(([t]) => t);
+  for (const t of f.tags) if (!tags.includes(t)) tags.push(t);
+  const rows = [
+    ...shownTypes.map((t) => typeRow(input, t)),
+    ...toggleChoices.map((c) => {
+      const on = f.toggles.includes(c.value);
+      return filterRow(input, {
+        key: c.value,
+        ...TOGGLE_ICONS[c.value],
+        label: c.label,
+        on,
+        with: on ? f : toggled(f, c.value),
+        without: on ? toggled(f, c.value) : f,
+      });
+    }),
+    filterRow(input, {
       key: "created",
       icon: "calendar",
-      label: "Date of creation",
-      count: months,
-      action: { kind: "append", text: "created:", commit: false },
-    },
-    {
-      key: "info",
-      icon: "info",
-      label: "In title/description",
-      count: info.count,
-      action: info.action as SuggestAction,
-    },
-    {
-      key: "link",
-      icon: "link",
-      label: "In URL",
-      count: link.count,
-      action: link.action as SuggestAction,
-    },
-    {
-      key: "notag",
-      icon: "hash",
-      label: "Without tags",
-      count: untagged,
-      action: { kind: "append", text: "notag:true", commit: true },
-    },
+      label: "Saved this year",
+      on: yearOn,
+      with: { ...f, created: year },
+      without: { ...f, created: null },
+    }),
+    ...tags.map((t) => tagRow(input, t)),
   ];
-  return rows
-    .filter((r) => !narrowing || (r.count ?? 0) > 0 || r.key === "info" || r.key === "link")
-    .filter((r) => !narrowing || words || (r.key !== "info" && r.key !== "link"))
-    .map(({ count, ...r }) => ({
-      ...r,
-      ...(count === undefined ? {} : { detail: String(count) }),
-    }));
+  return rows.filter((r) => r.checked || r.count > 0).map(({ count: _, ...r }) => r);
 }
 
-/** What the dropdown under the search box shows. */
+/** `info:` and `link:` for the words typed (the web's filter button). */
+function wordRows(input: SuggestInput): SuggestRow[] {
+  const { text: words, terms } = parseQuery(input.query);
+  if (!words) return [];
+  const rest = terms.map(formatTerm).join(" ");
+  return (["info", "link"] as const).map((kind) => {
+    const term = { kind, text: words, not: false } as const;
+    const count = input.base.filter((b) => matchesTerm(asMatchable(b), term)).length;
+    return {
+      key: kind,
+      icon: kind,
+      label: kind === "info" ? "Only in title/description" : "Only in URL",
+      detail: count.toLocaleString(),
+      action: { kind: "query", query: `${rest ? `${rest} ` : ""}${kind}:${quoted(words)}` },
+    };
+  });
+}
+
+const quoted = (s: string) => (/\s/.test(s) ? `"${s}"` : s);
+
+/** What the panel under the search box shows. */
 export function suggestions(input: SuggestInput): SuggestSection[] {
   const now = input.now ?? new Date();
   const tok = typing(input.query);
-  if (input.mode === "narrow") return [{ title: "Narrow your search", rows: conditionRows(input) }];
+  const filter: SuggestSection = { title: "Filter", rows: filterRows(input, now) };
+  if (input.mode === "narrow") {
+    const words = wordRows(input);
+    return words.length ? [filter, { title: "Match the words", rows: words }] : [filter];
+  }
   if (!tok) {
-    // The empty box: recent searches, then what to narrow by.
+    // The empty box: recent searches, then the filter.
     const recent =
       !input.query.trim() && input.recent.length
         ? [{ title: "Recent", rows: recentRows(input.recent.slice(0, RECENT_SHOWN), now) }]
         : [];
-    return [...recent, { title: "Narrow by", rows: narrowByRows(input, now) }];
+    return [...recent, filter];
   }
 
   const raw = tok.raw;
-  const neg = raw.startsWith("-") && raw.length > 1 ? "-" : "";
+  const neg = raw.startsWith("-") && raw.length > 1;
   const body = neg ? raw.slice(1) : raw;
   const lower = body.toLowerCase();
   const matchingRecent = recentRows(
@@ -390,7 +395,7 @@ export function suggestions(input: SuggestInput): SuggestSection[] {
 
   if (body.startsWith("#")) {
     const needle = body.slice(1).replace(/^"/, "").replace(/"$/, "").toLowerCase();
-    const rows = [...tagCounts(input.base).entries()]
+    const matching = [...tagCounts(input.base).entries()]
       .filter(([t]) => t.includes(needle))
       .sort(
         (a, b) =>
@@ -398,17 +403,21 @@ export function suggestions(input: SuggestInput): SuggestSection[] {
           b[1] - a[1] ||
           a[0].localeCompare(b[0]),
       )
-      .slice(0, 50)
-      .map(
-        ([t, n]): SuggestRow => ({
-          key: `tag:${t}`,
-          icon: "hash",
-          label: t,
-          detail: String(n),
-          action: { kind: "replace", text: `${neg}#${quoted(t)}`, commit: true },
-        }),
-      );
-    return withRecent({ title: "Narrow your search", rows });
+      .slice(0, 50);
+    // `-#tag` leaves a tag out: the filter only holds tags that are in, so it stays words.
+    const rows = matching.map(
+      ([t, n]): SuggestRow =>
+        neg
+          ? {
+              key: `tag:${t}`,
+              icon: "hash",
+              label: `Without #${t}`,
+              detail: String(n),
+              action: { kind: "replace", text: `-#${quoted(t)}`, commit: true },
+            }
+          : tagRow(input, t, true),
+    );
+    return withRecent({ title: "Tags", rows });
   }
 
   if (lower.startsWith("type:")) {
@@ -419,15 +428,18 @@ export function suggestions(input: SuggestInput): SuggestSection[] {
       .filter(([t]) => t.startsWith(value) || typeTitles[t].toLowerCase().startsWith(value))
       .sort((a, b) => b[1] - a[1])
       .map(
-        ([t, n]): SuggestRow => ({
-          key: `type:${t}`,
-          icon: TYPE_ICONS[t],
-          label: typeTitles[t],
-          detail: String(n),
-          action: { kind: "replace", text: `${neg}type:${t}`, commit: true },
-        }),
+        ([t, n]): SuggestRow =>
+          neg
+            ? {
+                key: `type:${t}`,
+                icon: TYPE_ICONS[t],
+                label: `Not ${typeTitles[t]}`,
+                detail: String(n),
+                action: { kind: "replace", text: `-type:${t}`, commit: true },
+              }
+            : typeRow(input, t, true),
       );
-    return withRecent({ title: "Narrow your search", rows });
+    return withRecent({ title: "Kind of page", rows });
   }
 
   if (lower.startsWith("created:")) {
@@ -439,15 +451,29 @@ export function suggestions(input: SuggestInput): SuggestSection[] {
     const rows = [...counts.entries()]
       .filter(([m]) => m.startsWith(typed))
       .sort((a, b) => (a[0] < b[0] ? 1 : -1))
-      .map(
-        ([m, n]): SuggestRow => ({
-          key: `created:${m}`,
-          icon: "calendar",
-          label: monthTitle(m),
-          detail: String(n),
-          action: { kind: "replace", text: `${neg}created:${op}${m}`, commit: true },
-        }),
-      );
+      .map(([m, n]): SuggestRow => {
+        const date = `${op}${m}`;
+        return neg
+          ? {
+              key: `created:${m}`,
+              icon: "calendar",
+              label: monthTitle(m),
+              detail: String(n),
+              action: { kind: "replace", text: `-created:${date}`, commit: true },
+            }
+          : {
+              key: `created:${m}`,
+              icon: "calendar",
+              label: monthTitle(m),
+              detail: String(n),
+              checked: input.filter.created === date,
+              action: {
+                kind: "filter",
+                filter: { ...input.filter, created: date },
+                strip: true,
+              },
+            };
+      });
     return [
       {
         help: "Search for a specific date in the format YYYY-MM-DD, a month (YYYY-MM) or a year (YYYY). Put < or > in front of a date to find what was saved before or after it.",
@@ -481,19 +507,14 @@ export function suggestions(input: SuggestInput): SuggestSection[] {
           action: { kind: "source", source: { kind: "collection", id: c.id } },
         }))
     : [];
-  const tags: SuggestRow[] = isWord
-    ? [...tagCounts(input.base).entries()]
-        .filter(([t]) => t.includes(word))
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 5)
-        .map(([t, n]) => ({
-          key: `tag:${t}`,
-          icon: "hash",
-          label: t,
-          detail: String(n),
-          action: { kind: "replace", text: `${neg}#${quoted(t)}`, commit: true },
-        }))
-    : [];
+  const tags: SuggestRow[] =
+    isWord && !neg
+      ? [...tagCounts(input.base).entries()]
+          .filter(([t]) => t.includes(word))
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 5)
+          .map(([t]) => tagRow(input, t, true))
+      : [];
   return [
     { rows: [search] },
     ...(collections.length || tags.length ? [{ rows: [...collections, ...tags] }] : []),
@@ -501,5 +522,5 @@ export function suggestions(input: SuggestInput): SuggestSection[] {
 }
 
 /** Whether Return picks the first row (typing a condition's value or a word) rather than searching. */
-export const firstRowIsDefault = (input: SuggestInput) =>
+export const firstRowIsDefault = (input: Pick<SuggestInput, "query" | "mode">) =>
   input.mode === "suggest" && typing(input.query) !== null;
