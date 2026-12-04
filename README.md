@@ -272,18 +272,14 @@ All performance numbers below were measured on the dev box (32 cores, loopback) 
 
 ## Development
 
-Run the full verification suite before opening a PR:
+Run the checks before opening a PR:
 
 ```sh
-bun test                         # server & shared tests (Meilisearch tests skip if MEILI_URL is unset)
-bun run typecheck                # TypeScript 7 (server, shared, extension)
-bun run lint                     # Biome check
-cargo clippy -p lofu-cli         # Rust CLI lints
-bun run ext:e2e                  # browser extension end-to-end tests in Chrome for Testing
-bun run reader:test              # Native Shell reader headless checks
+bun run check                    # lint, typecheck and tests, plus the CLI, extension and reader checks for what you touched
+bun run check --all              # every check
 ```
 
-See [`CLAUDE.md`](CLAUDE.md) for core architectural invariants (single-writer `seq` ordering, append-only SQLite migrations, bounded prepared SQL shapes, and extraction quality guards).
+The architecture's invariants (one main-thread writer, every change bumps `seq`, append-only migrations, a bounded number of SQL shapes, block-page detection) are tests: [`apps/server/test/invariants.test.ts`](apps/server/test/invariants.test.ts). Meilisearch tests skip if `MEILI_URL` is unset.
 
 ## License
 

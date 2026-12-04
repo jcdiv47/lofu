@@ -578,4 +578,122 @@ mod tests {
             Cli::try_parse_from(["lofu", "ls", "--trashed", "true", "--include-trashed"]).is_err()
         );
     }
+
+    /// skills/lofu/SKILL.md is what agents know of the CLI: every command it
+    /// shows has to parse, every flag it names has to exist, and its exit
+    /// codes have to be the ones `Error::exit_code` returns.
+    const SKILL: &str = include_str!("../../../skills/lofu/SKILL.md");
+
+    fn skill_commands() -> Vec<String> {
+        let mut cmds = Vec::new();
+        let mut in_sh = false;
+        for line in SKILL.lines() {
+            if line.starts_with("```") {
+                in_sh = line == "```sh";
+                continue;
+            }
+            if in_sh {
+                let code = line.split(" #").next().unwrap();
+                if let Some(i) = code.find("lofu ") {
+                    cmds.push(code[i..].trim().to_string());
+                }
+            }
+        }
+        for span in SKILL.split('`').skip(1).step_by(2) {
+            // A bare `lofu content` in prose names the command, not a call.
+            if span.starts_with("lofu ") && span.split(' ').count() > 2 {
+                cmds.push(span.to_string());
+            }
+        }
+        cmds
+    }
+
+    /// Splits a command line the way a shell would for these simple lines.
+    fn words(cmd: &str) -> Vec<String> {
+        let cmd = cmd
+            .replace("[<id>...]", "b2")
+            .replace("[--parent <id>]", "--parent b1")
+            .replace("<id>", "b1")
+            .replace("<url>", "https://example.com")
+            .replace("<server>", "http://127.0.0.1:8787")
+            .replace("<token>", "lofu_x");
+        let (mut out, mut cur, mut quoted) = (Vec::new(), String::new(), false);
+        for c in cmd.chars() {
+            match c {
+                '"' => quoted = !quoted,
+                ' ' if !quoted => {
+                    if !cur.is_empty() {
+                        out.push(std::mem::take(&mut cur));
+                    }
+                }
+                _ => cur.push(c),
+            }
+        }
+        if !cur.is_empty() {
+            out.push(cur);
+        }
+        out
+    }
+
+    #[test]
+    fn every_command_in_the_skill_parses() {
+        let cmds = skill_commands();
+        assert!(cmds.len() > 15, "found only {cmds:?}");
+        for cmd in cmds {
+            if let Err(e) = Cli::try_parse_from(words(&cmd)) {
+                panic!("SKILL.md shows `{cmd}`, which the CLI rejects:\n{e}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_flag_the_skill_names_exists() {
+        use clap::CommandFactory;
+        fn flags(cmd: &clap::Command, out: &mut std::collections::HashSet<String>) {
+            for a in cmd.get_arguments() {
+                if let Some(l) = a.get_long() {
+                    out.insert(l.to_string());
+                }
+                for l in a.get_all_aliases().unwrap_or_default() {
+                    out.insert(l.to_string());
+                }
+            }
+            for s in cmd.get_subcommands() {
+                flags(s, out);
+            }
+        }
+        let mut known = std::collections::HashSet::new();
+        flags(&Cli::command(), &mut known);
+        let named: Vec<&str> = SKILL
+            .split(|c: char| c.is_whitespace() || "`(),;".contains(c))
+            .filter_map(|w| w.strip_prefix("--"))
+            .filter(|w| w.starts_with(|c: char| c.is_ascii_alphabetic()))
+            .collect();
+        let unknown: Vec<_> = named.iter().filter(|f| !known.contains(**f)).collect();
+        assert!(
+            unknown.is_empty(),
+            "SKILL.md names flags the CLI lacks: {unknown:?}"
+        );
+    }
+
+    #[test]
+    fn the_skill_states_the_exit_codes() {
+        let api = |status| Error::Api {
+            status,
+            message: String::new(),
+            body: Value::Null,
+        };
+        for (e, says) in [
+            (Error::Other(String::new()), "other"),
+            (Error::Usage(String::new()), "usage"),
+            (api(404), "not found"),
+            (api(401), "unauthorized"),
+            (Error::Network(String::new()), "server unreachable"),
+            (api(409), "invalid request or conflict"),
+            (api(422), "invalid request or conflict"),
+        ] {
+            let line = format!("`{}` {says}", e.exit_code());
+            assert!(SKILL.contains(&line), "SKILL.md should say {line}");
+        }
+    }
 }
