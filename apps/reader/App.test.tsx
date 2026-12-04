@@ -1542,7 +1542,11 @@ test("desktop: the search box suggests conditions, their values, and recent sear
       [`GET ${S}/v1/search*`]: (r: { url: string }) => {
         const q = new URL(r.url).searchParams.get("q") ?? "";
         searches.push(q);
-        const hit = q.includes("#rust") ? [{ bookmark: library.bookmarks[0], snippet: null }] : [];
+        // "go" finds the one tagged rust, so `#` still offers it once the results are in.
+        const hit =
+          q === "go" || q.includes("#rust")
+            ? [{ bookmark: library.bookmarks[0], snippet: null }]
+            : [];
         return { body: { hits: hit, estimatedTotal: hit.length } };
       },
     },
@@ -1570,6 +1574,9 @@ test("desktop: the search box suggests conditions, their values, and recent sear
 
   // `#` lists the tags as it's typed; picking one makes it a chip and searches the words.
   await app.type("id:search", "go #");
+  // The tags offered are of what the words found: wait for it before picking a row.
+  await app.waitUntil(() => searches.at(-1) === "go");
+  await app.waitFor("text:1 found");
   await app.waitFor("id:suggest-tag:rust");
   expect(app.texts()).toContain("Tags");
   await app.press("id:suggest-tag:rust");
