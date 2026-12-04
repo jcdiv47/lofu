@@ -2,6 +2,7 @@ import {
   Image,
   type JSX,
   type PressEvent,
+  platform,
   safeArea,
   safeAreaInsets,
   signal,
@@ -382,6 +383,20 @@ export function GlassTint(props: { radius?: number; color?: string }) {
     </If>
   );
 }
+
+/** The height of the controls along a phone page's foot: the search field, its +, the reader's and the original page's bars. */
+export const FOOT_H = 48;
+
+/**
+ * How far a phone page's foot controls sit over the screen's bottom edge,
+ * given its bottom inset. On iOS they sit in the home indicator's inset, as
+ * iOS 26's own bars do: 28 points over the edge on a 34-point inset, as the
+ * design has it. Android's inset holds its navigation bar, so there they
+ * stay clear of it. Every page's foot uses this, so the search bar and the
+ * reader's buttons line up.
+ */
+export const footBottom = (inset: number) =>
+  platform.os === "ios" ? Math.max(inset - 6, 16) : Math.max(inset, 12) + 4;
 
 /**
  * The bottom scroll edge, under controls floating on glass at the foot of a
