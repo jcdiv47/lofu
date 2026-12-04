@@ -13,8 +13,15 @@ import {
 } from "nsh";
 import lockIcon from "../assets/icons/lock.svg";
 import { BookmarkDropdown } from "../components/BookmarkMenu";
-import { nativeScrollEdges, ScrollEdge } from "../components/native";
 import {
+  NativeGlassBar,
+  nativeGlassBar,
+  nativeScrollEdges,
+  ScrollEdge,
+} from "../components/native";
+import {
+  FOOT_H,
+  footBottom,
   GlassButton,
   GlassGroup,
   GlassTint,
@@ -29,7 +36,7 @@ import {
   showBookmarkMenu,
 } from "../lib/actions";
 import type { Bookmark } from "../lib/api";
-import { glass, look } from "../lib/look";
+import { glass } from "../lib/look";
 import { bookmark as current } from "../lib/store";
 import { contentLeft, nativeToolbar, useToolbar } from "../lib/toolbar";
 import { isAppLinkRefusal } from "../lib/web";
@@ -183,6 +190,22 @@ export function Browser(props: {
       onPress={reloadOrStop}
     />
   );
+
+  const external = () => (
+    <IconButton
+      name="compass"
+      label="Open in browser"
+      testID="web-external"
+      onPress={() => openInBrowser(at().url)}
+    />
+  );
+  /** A press on the phone's native bar (`NativeGlassBar`), by its button's id. */
+  const barTap = (id: string) => {
+    if (id === "web-back") web?.goBack();
+    else if (id === "web-forward") web?.goForward();
+    else if (id === "web-reload") reloadOrStop();
+    else if (id === "web-external") openInBrowser(at().url);
+  };
 
   /** The Mac's window toolbar has the page's controls (`lib/toolbar.ts`). */
   const native = props.wide && nativeToolbar;
@@ -397,46 +420,57 @@ export function Browser(props: {
         </If>
       </View>
       <If when={!props.wide}>
-        {/* Four round buttons of glass along the foot of the page: back and
-            forward, then reload and the browser in the accent. */}
+        {/* One capsule of glass along the foot of the page, as Safari's on
+            iOS 26: back, forward, reload and the browser. It sits level with
+            the search bar on the pages before it, and is as tall. */}
         <View
-          class="absolute right-0 left-0 flex-row items-center justify-between px-6"
-          // 35 points over the edge on a 34-point inset, as the design has it.
-          style={{ bottom: Math.max(insets().bottom + 1, 16), pointerEvents: "box-none" }}
+          class="absolute right-0 left-0 items-center"
+          style={{ bottom: footBottom(insets().bottom), pointerEvents: "box-none" }}
         >
           {nativeScrollEdges && <ScrollEdge edge="bottom" />}
-          <RoundGlassButton
-            name="back"
-            label="Back"
-            testID="web-back"
-            diameter={48}
-            disabled={!at().canGoBack}
-            onPress={() => web?.goBack()}
-          />
-          <RoundGlassButton
-            name="forward"
-            label="Forward"
-            testID="web-forward"
-            diameter={48}
-            disabled={!at().canGoForward}
-            onPress={() => web?.goForward()}
-          />
-          <RoundGlassButton
-            name={at().loading ? "close" : "refresh"}
-            label={at().loading ? "Stop loading" : "Reload"}
-            testID="web-reload"
-            diameter={48}
-            color={look().stamp}
-            onPress={reloadOrStop}
-          />
-          <RoundGlassButton
-            name="compass"
-            label="Open in browser"
-            testID="web-external"
-            diameter={48}
-            color={look().stamp}
-            onPress={() => openInBrowser(at().url)}
-          />
+          <If
+            when={nativeGlassBar}
+            else={
+              <View
+                testID="web-bar"
+                class="flex-row items-center gap-4 rounded-full px-3"
+                style={{ ...glass(), borderCurve: "continuous", height: FOOT_H }}
+              >
+                <GlassTint />
+                {back()}
+                {forward()}
+                {reload()}
+                {external()}
+              </View>
+            }
+          >
+            {/* The system's glass: it answers the touch as Safari's bar does. */}
+            <NativeGlassBar
+              testID="web-bar"
+              items={[
+                {
+                  id: "web-back",
+                  symbol: "chevron.left",
+                  label: "Back",
+                  disabled: !at().canGoBack,
+                },
+                {
+                  id: "web-forward",
+                  symbol: "chevron.right",
+                  label: "Forward",
+                  disabled: !at().canGoForward,
+                },
+                {
+                  id: "web-reload",
+                  symbol: at().loading ? "xmark" : "arrow.clockwise",
+                  label: at().loading ? "Stop loading" : "Reload",
+                },
+                { id: "web-external", symbol: "safari", label: "Open in browser" },
+              ]}
+              height={FOOT_H}
+              onTap={(e) => barTap(e.id)}
+            />
+          </If>
         </View>
       </If>
     </View>

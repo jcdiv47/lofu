@@ -91,4 +91,13 @@ test("signs in, browses sources, searches and reads", async () => {
   } else {
     console.log(`no Highlight bubble after selecting on ${target.name}`);
   }
+
+  // Phones: the original page, its bar along the foot level with the
+  // reader's buttons and the search bar.
+  if (target.ios) {
+    await app.press("id:reader-original");
+    await app.waitFor("id:web-bar", { timeout: 10000 });
+    await app.wait(2500);
+    await shot(app, `${target.name}-8-original`);
+  }
 }, 180000);

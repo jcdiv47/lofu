@@ -53,7 +53,9 @@ import { SearchField } from "../components/SearchField";
 import { SwipeRow, swipeable } from "../components/SwipeRow";
 import {
   BottomEdge,
+  FOOT_H,
   focusRing,
+  footBottom,
   GlassTint,
   Icon,
   IconButton,
@@ -122,7 +124,7 @@ const TOOLBAR_ITEMS = 480;
  */
 const TITLE_ROOM = 190;
 /** The phone's search capsule, floating over the list. */
-const SEARCH_H = 48;
+const SEARCH_H = FOOT_H;
 /** The phone's grids: their margins and the room between cards. */
 const PHONE_PAD = 16;
 const PHONE_GAP = 12;
@@ -710,16 +712,12 @@ export function Library(props: {
   // and rides up with the keyboard. The keyboard's height already covers the
   // home-indicator inset, and this view runs to the screen's bottom edge, so
   // nothing is subtracted (that put the field on the keyboard's top edge).
-  // Without the keyboard, on iOS it sits in the home indicator's inset, as
-  // iOS 26's own bars do: 28 points over the edge on a 34-point inset, as the
-  // design. Android's inset holds its navigation bar, so there it stays clear.
+  // Without the keyboard it sits where every page's foot does (`footBottom`).
   const insets = safeAreaInsets();
   const searchBottom = () => {
     const kb = keyboardFrame().height;
     if (kb > 0) return kb + 10;
-    return platform.os === "ios"
-      ? Math.max(insets().bottom - 6, 16)
-      : Math.max(insets().bottom, 12) + 4;
+    return footBottom(insets().bottom);
   };
   const phoneSearch = () => (
     <View
