@@ -805,12 +805,17 @@ export function Library(props: {
                 <If when={!r().checked}>
                   <GlassTint />
                 </If>
-                <Icon
-                  name={r().checked ? "check" : r().icon}
-                  size={14}
-                  color={r().checked ? undefined : r().tint}
-                  class={r().checked ? "tint-on-fill" : "tint-ink-soft"}
-                />
+                {/* A tag's pill is its name alone (`#rust`) until it's on. */}
+                <If when={r().checked ? "check" : r().icon}>
+                  {(icon) => (
+                    <Icon
+                      name={icon()}
+                      size={14}
+                      color={r().checked ? undefined : r().tint}
+                      class={r().checked ? "tint-on-fill" : "tint-ink-soft"}
+                    />
+                  )}
+                </If>
                 <Text
                   class={r().checked ? "text-on-fill" : "text-ink"}
                   style={{ fontSize: 15, fontWeight: "500" }}

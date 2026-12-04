@@ -93,12 +93,17 @@ export function SearchSuggestions(props: {
                       onMouseEnter={() => props.onActive(r().index)}
                       onPress={() => props.onPick(r().row)}
                     >
-                      <Icon
-                        name={r().row.icon}
-                        size={14}
-                        color={r().index === props.active() ? undefined : r().row.tint}
-                        class={r().index === props.active() ? "tint-on-fill" : "tint-ink-soft"}
-                      />
+                      {/* A tag has no icon (its `#` is in the label): its space keeps the labels in line. */}
+                      <If when={r().row.icon} else={<View style={{ width: 14 }} />}>
+                        {(icon) => (
+                          <Icon
+                            name={icon()}
+                            size={14}
+                            color={r().index === props.active() ? undefined : r().row.tint}
+                            class={r().index === props.active() ? "tint-on-fill" : "tint-ink-soft"}
+                          />
+                        )}
+                      </If>
                       <Text
                         class={`min-w-0 flex-1 truncate ${
                           r().index === props.active() ? "text-on-fill" : "text-ink"

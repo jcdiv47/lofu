@@ -171,7 +171,9 @@ test("the search box's Filter: toggles with what each leaves, checked while on",
   expect(row("favorite")?.detail).toBe("2");
   expect(row("favorite")?.checked).toBe(false);
   expect(row("type:article")?.detail).toBe("4");
+  // A tag's `#` is in its name, as everywhere it's written: no `#` icon too.
   expect(row("tag:x")?.label).toBe("#x");
+  expect(row("tag:x")?.icon).toBe(undefined);
   // Nothing has highlights: no row that would leave nothing.
   expect(row("highlights")).toBe(undefined);
 

@@ -116,7 +116,8 @@ export type SuggestAction =
 
 export interface SuggestRow {
   key: string;
-  icon: IconName;
+  /** None for a tag: its `#` is in the label, as everywhere else it's written. */
+  icon?: IconName;
   /** The icon's own color (Notes yellow, Highlights purple), else the text's. */
   tint?: string;
   label: string;
@@ -244,7 +245,7 @@ function filterRow(
   input: SuggestInput,
   o: {
     key: string;
-    icon: IconName;
+    icon?: IconName;
     tint?: string;
     label: string;
     on: boolean;
@@ -285,7 +286,6 @@ const tagRow = (input: SuggestInput, t: string, strip = false) => {
   const on = f.tags.includes(t);
   return filterRow(input, {
     key: `tag:${t}`,
-    icon: "hash",
     label: `#${t}`,
     on,
     with: on ? f : toggledTag(f, t),
@@ -410,7 +410,6 @@ export function suggestions(input: SuggestInput): SuggestSection[] {
         neg
           ? {
               key: `tag:${t}`,
-              icon: "hash",
               label: `Without #${t}`,
               detail: String(n),
               action: { kind: "replace", text: `-#${quoted(t)}`, commit: true },
