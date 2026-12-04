@@ -17,6 +17,15 @@
 //!   for the scroll view's bottom edge, so the effect is shaped around its
 //!   glass, the search field and the buttons.
 //!
+//! A page that pads its content under the bar itself (the reader: nsh
+//! gives a `RichEditor`'s scroll view no inset adjustment) sets `inset`.
+//! UIKit draws the effect only as deep as the scroll view's inset at that
+//! edge, which is then none: the text scrolled sharp under the bar's
+//! buttons. With `inset`, the scroll view is given the safe area's inset at
+//! that edge itself, and the page leaves that room out of its padding.
+//! `hard` gives the edge UIKit's hard style, for a bar whose title is a
+//! view of the page's own, which the soft style leaves text sharp under.
+//!
 //! The page's scroll view is the first one big enough to be the page (half
 //! the screen's height) under the screen's view, breadth first. Pages mount
 //! their views in any order, so it looks again on every layout until it
@@ -42,6 +51,10 @@ enum Edge {
 #[derive(Default)]
 struct State {
     edge: Option<Edge>,
+    /// The scroll view is given the safe area's inset at `edge` (`inset`).
+    inset: bool,
+    /// The effect at `edge` is UIKit's hard one (`hard`).
+    hard: bool,
     /// The scroll view it was attached to.
     scroll: Option<Weak<AnyObject>>,
     /// The interaction and the view it was added to: the navigation bar
@@ -103,6 +116,22 @@ impl EdgeView {
         AnyClass::get(c"UIScrollEdgeElementContainerInteraction").is_some()
     }
 
+    fn set_inset(&self, inset: bool) {
+        if self.ivars().borrow().inset == inset {
+            return;
+        }
+        self.ivars().borrow_mut().inset = inset;
+        self.attach();
+    }
+
+    fn set_hard(&self, hard: bool) {
+        if self.ivars().borrow().hard == hard {
+            return;
+        }
+        self.ivars().borrow_mut().hard = hard;
+        self.attach();
+    }
+
     fn set_edge(&self, edge: Option<Edge>) {
         if self.ivars().borrow().edge == edge {
             return;
@@ -139,6 +168,12 @@ impl EdgeView {
             };
             if edge == Edge::Top {
                 tallest_top(&controller, &root, &scroll);
+            }
+            if self.ivars().borrow().inset {
+                inset_at(&scroll, edge);
+            }
+            if self.ivars().borrow().hard {
+                harden(&scroll, edge);
             }
             let current = self.ivars().borrow().scroll.as_ref().and_then(|s| s.load());
             if current.is_some_and(|c| Retained::as_ptr(&c) == Retained::as_ptr(&scroll)) {
@@ -317,6 +352,48 @@ unsafe impl objc2::Encode for Insets {
     );
 }
 
+/// Gives `scroll` the safe area's inset at `edge` as its content inset there
+/// (again on every layout: the bar is lower with the status bar shown). At
+/// the top, a page scrolled to its start stays there, under the bar.
+unsafe fn inset_at(scroll: &AnyObject, edge: Edge) {
+    unsafe {
+        let safe: Insets = msg_send![scroll, safeAreaInsets];
+        let mut inset: Insets = msg_send![scroll, contentInset];
+        let (now, want) = match edge {
+            Edge::Top => (inset.top, safe.top),
+            Edge::Bottom => (inset.bottom, safe.bottom),
+        };
+        if now == want {
+            return;
+        }
+        let offset: NSPoint = msg_send![scroll, contentOffset];
+        match edge {
+            Edge::Top => inset.top = want,
+            Edge::Bottom => inset.bottom = want,
+        }
+        let _: () = msg_send![scroll, setContentInset: inset];
+        if edge == Edge::Top && offset.y <= -now {
+            let top = NSPoint { x: offset.x, y: -want };
+            let _: () = msg_send![scroll, setContentOffset: top];
+        }
+    }
+}
+
+/// Gives `scroll`'s effect at `edge` UIKit's hard style: the page blurs out
+/// under the whole bar behind a dividing line, as under a large title,
+/// rather than mostly around the bar's glass items (the soft style, which
+/// leaves text sharp under a title of the page's own).
+unsafe fn harden(scroll: &AnyObject, edge: Edge) {
+    unsafe {
+        let effect: Retained<AnyObject> = match edge {
+            Edge::Top => msg_send![scroll, topEdgeEffect],
+            Edge::Bottom => msg_send![scroll, bottomEdgeEffect],
+        };
+        let hard: Retained<AnyObject> = msg_send![class!(UIScrollEdgeEffectStyle), hardStyle];
+        let _: () = msg_send![&*effect, setStyle: &*hard];
+    }
+}
+
 /// An interaction marking its view as holding elements over `scroll`'s `edge` (a `UIRectEdge`).
 unsafe fn edge_interaction(scroll: &AnyObject, edge: usize) -> Retained<AnyObject> {
     unsafe {
@@ -389,6 +466,14 @@ impl NativeComponent for ScrollEdge {
             self.view.attach();
             // SAFETY: UIView's own method, on the main thread.
             let _: () = unsafe { msg_send![&*self.view, setNeedsLayout] };
+            return;
+        }
+        if name == "inset" {
+            self.view.set_inset(value.and_then(JsonValue::as_bool).unwrap_or(false));
+            return;
+        }
+        if name == "hard" {
+            self.view.set_hard(value.and_then(JsonValue::as_bool).unwrap_or(false));
             return;
         }
         if name == "edge" {

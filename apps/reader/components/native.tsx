@@ -174,22 +174,35 @@ export const NativeSearchField = nativeComponent<
 export const nativeScrollEdges = nativeControls && platform.os === "ios" && Controls.scrollEdges();
 
 const NativeScrollEdge = nativeComponent<
-  { edge: "top" | "bottom"; layout?: string },
+  { edge: "top" | "bottom"; layout?: string; inset?: boolean; hard?: boolean },
   Record<string, never>
->("lofu.scrollEdge", { props: ["edge", "layout"], events: [] });
+>("lofu.scrollEdge", { props: ["edge", "layout", "inset", "hard"], events: [] });
 
 /**
  * Hands the page's scroll view to UIKit for `edge`. For `top`, anywhere in
  * the page: the navigation bar gets the effect. For `bottom`, inside the
  * view that holds the controls floating at the page's foot: the effect is
  * shaped around them. `layout` names the page's layout: when it changes,
- * the page's scroll view is another, and it is handed over. Draws nothing.
+ * the page's scroll view is another, and it is handed over. `inset`: the
+ * page doesn't inset its scroll view under the bars (a `RichEditor`), and
+ * UIKit draws the effect only as deep as the inset: the scroll view is
+ * given the safe area's at `edge`, which the page leaves out of its padding.
+ * `hard`: UIKit's hard style, the page blurred under the whole bar behind a
+ * line (the soft one leaves text sharp under a title view of the app's).
+ * Draws nothing.
  */
-export function ScrollEdge(props: { edge: "top" | "bottom"; layout?: string }) {
+export function ScrollEdge(props: {
+  edge: "top" | "bottom";
+  layout?: string;
+  inset?: boolean;
+  hard?: boolean;
+}) {
   return (
     <NativeScrollEdge
       edge={props.edge}
       layout={props.layout}
+      inset={props.inset}
+      hard={props.hard}
       style={{ position: "absolute", top: 0, left: 0, width: 1, height: 1, pointerEvents: "none" }}
     />
   );

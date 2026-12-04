@@ -421,6 +421,19 @@ export function Reader(props: {
   const b = () => current(props.bookmark.id) ?? props.bookmark;
   const width = signal(0);
   const editor = signal<RichEditorSession | null>(null);
+  /**
+   * The page's scroll view for the scroll edges (`TopEdge`, `ScrollEdge`,
+   * `src/edges.rs`): there is none until the article is shown (the status
+   * has no scroll view), and the edges, mounted first, look for it again
+   * (and inset it again, turned on its side) only when told, a frame after
+   * the editor's view is made or the page's width changes.
+   */
+  const edgeLayout = signal("");
+  effect(() => {
+    const layout = editor() ? `article:${width()}` : "status";
+    const frame = requestAnimationFrame(() => edgeLayout.set(layout));
+    cleanup(() => cancelAnimationFrame(frame));
+  });
   const status = signal("Loading…");
   /** Why there's no text to show. */
   const noText = (bm: Bookmark) =>
@@ -471,9 +484,17 @@ export function Reader(props: {
   /** The ink formula pictures were shown in (they're drawn again in another). */
   let shownInk: string | null = null;
   /** Room above the article: the desktop's floating toolbar, or iOS's
-   * transparent header (the editor doesn't inset itself under it). */
+   * transparent header (the editor doesn't inset itself under it). On iOS
+   * 26 the scroll edge insets the editor's scroll view under the bar
+   * (`TopEdge`'s `inset`), which UIKit draws its edge effect in. */
   const topPad = () =>
-    props.wide ? TOOLBAR + 36 : platform.os === "ios" ? safeArea().top + 54 + 20 : 24;
+    props.wide
+      ? TOOLBAR + 36
+      : platform.os === "ios"
+        ? nativeScrollEdges
+          ? 20
+          : safeArea().top + 54 + 20
+        : 24;
   /** The least room beside the text. */
   const minPad = props.wide ? 40 : 20;
   /** The bookmark's note: between the meta line and the article's text. */
@@ -1221,7 +1242,7 @@ export function Reader(props: {
           style={{ bottom: Math.max(safeArea().bottom + 1, 18), pointerEvents: "box-none" }}
         >
           {/* iOS 26: the text fades out under the buttons, as under any bar. */}
-          {nativeScrollEdges && <ScrollEdge edge="bottom" />}
+          {nativeScrollEdges && <ScrollEdge edge="bottom" layout={edgeLayout()} />}
           <View style={{ width: 48 }}>
             <If when={canShare()}>
               <RoundGlassButton
@@ -1285,7 +1306,7 @@ export function Reader(props: {
         />
       </If>
       <If when={!props.wide && platform.os === "ios"}>
-        <TopEdge />
+        <TopEdge layout={edgeLayout()} inset hard />
       </If>
       <If when={props.wide}>
         {/* Floats over the article: the text scrolls under the glass and fades
