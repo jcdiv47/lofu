@@ -357,10 +357,15 @@ describe("SQL shapes don't grow with a list's length", () => {
       });
       await api("PATCH", "/v1/settings", { skipDomains: [] });
     };
+    // Only the calls' own statements: the bookmarks' extraction jobs (and
+    // anything the calls queue) finish outside the recording.
+    await sys.runner.idle();
     await calls(1); // statements prepared lazily on first use
+    await sys.runner.idle();
     const one = recordSql();
     await calls(1);
     one.stop();
+    await sys.runner.idle();
     const many = recordSql();
     await calls(20);
     many.stop();
