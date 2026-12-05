@@ -357,9 +357,14 @@ describe("SQL shapes don't grow with a list's length", () => {
       });
       await api("PATCH", "/v1/settings", { skipDomains: [] });
     };
-    // Only the calls' own statements: the bookmarks' extraction jobs (and
-    // anything the calls queue) finish outside the recording.
+    // Only the calls' own statements. The bookmarks' extraction jobs finish
+    // outside the recording, and the search indexer (with Meilisearch, as in
+    // CI) catches up and stops: it indexes whatever moved since its cursor,
+    // so it would run inside one recording and not the other. Nothing later
+    // in this file indexes.
     await sys.runner.idle();
+    await sys.indexer?.flush();
+    await sys.indexer?.stop();
     await calls(1); // statements prepared lazily on first use
     await sys.runner.idle();
     const one = recordSql();
