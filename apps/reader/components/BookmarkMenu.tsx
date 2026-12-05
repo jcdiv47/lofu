@@ -29,10 +29,10 @@ const iconFor: Record<string, (b: Bookmark) => IconName> = {
   delete: () => "trash",
 };
 
-const popup = () => ({
+const popup = (origin?: "origin-top-right") => ({
   margin: 8,
-  ...popupSurface(),
-  popupClass: `min-w-[208px] ${popupSurface().popupClass}`,
+  ...popupSurface(origin),
+  popupClass: `min-w-[208px] ${popupSurface(origin).popupClass}`,
 });
 
 /** Made on each opening, so it reads the bookmark a recycled cell shows now. */
@@ -81,7 +81,13 @@ export function BookmarkDropdown(props: {
   options?: BookmarkMenuOptions;
 }) {
   return (
-    <Menu trigger={props.trigger} placement="bottom" align="end" offset={6} {...popup()}>
+    <Menu
+      trigger={props.trigger}
+      placement="bottom"
+      align="end"
+      offset={6}
+      {...popup("origin-top-right")}
+    >
       <>{items(props.b, props.options)}</>
     </Menu>
   );

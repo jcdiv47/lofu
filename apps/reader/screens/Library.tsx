@@ -577,24 +577,40 @@ export function Library(props: {
           paddingRight: PAD - 4,
         }}
       >
-        <Each of={filterParts(filter())} key={(p) => p.key}>
-          {(p) => (
-            <View
-              role="button"
-              accessibilityLabel={`Remove filter ${p().label}`}
-              testID={`filter-chip-${p().key}`}
-              onPress={() => filter.set(without(filter(), p().key))}
-              class={`h-6 flex-row items-center gap-1 rounded-full bg-stamp-soft px-2.5 active:opacity-60 ${focusRing}`}
-            >
-              <Text class="text-stamp" style={{ fontSize: 13, lineHeight: 16 }}>
-                {p().label}
-              </Text>
-              <Icon name="close" size={9} class="tint-stamp" />
-            </View>
-          )}
-        </Each>
+        {/*
+          The chips scroll sideways when there are more than the window has
+          room for, and a tag's (64 characters at most) stops at 220: the
+          count and Clear stay in reach, and each chip keeps its words.
+        */}
+        <Scroll
+          horizontal
+          scrollbar={false}
+          class="min-w-0 shrink"
+          contentClass="flex-row items-center gap-1.5"
+        >
+          <Each of={filterParts(filter())} key={(p) => p.key}>
+            {(p) => (
+              <View
+                role="button"
+                accessibilityLabel={`Remove filter ${p().label}`}
+                testID={`filter-chip-${p().key}`}
+                onPress={() => filter.set(without(filter(), p().key))}
+                class={`h-6 shrink-0 flex-row items-center gap-1 rounded-full bg-stamp-soft px-2.5 active:opacity-60 ${focusRing}`}
+                style={{ maxWidth: 220 }}
+              >
+                <Text
+                  class="min-w-0 shrink truncate text-stamp"
+                  style={{ fontSize: 13, lineHeight: 16 }}
+                >
+                  {p().label}
+                </Text>
+                <Icon name="close" size={9} class="tint-stamp" />
+              </View>
+            )}
+          </Each>
+        </Scroll>
         <Text
-          class="text-ink-faint"
+          class="shrink-0 text-ink-faint"
           testID="filter-count"
           style={{ fontSize: 13, paddingLeft: 4, fontVariant: ["tabular-nums"] }}
         >
@@ -606,7 +622,7 @@ export function Library(props: {
           accessibilityLabel="Clear filter"
           testID="filter-clear"
           onPress={() => filter.set(NO_FILTER)}
-          class={`rounded-md px-1 active:opacity-60 ${focusRing}`}
+          class={`shrink-0 rounded-md px-1 active:opacity-60 ${focusRing}`}
         >
           <Text class="text-action-info" style={{ fontSize: 13, lineHeight: 16 }}>
             Clear
@@ -892,7 +908,13 @@ export function Library(props: {
   /** The web's phone layout: the controls over the list (iOS and Android: the bar's •••). */
   const controlsBar = () => (
     <If when={!systemMenus && platform.os !== "android"}>
-      <View class="flex-row items-center gap-0.5 px-2 pb-1">
+      {/* Scrolls sideways on the narrowest phones (320 points), where "Filter (3)" ran off the edge. */}
+      <Scroll
+        horizontal
+        scrollbar={false}
+        class="shrink-0 pb-1"
+        contentClass="flex-row items-center gap-0.5 px-2"
+      >
         <If when={!searching()}>
           <SortButton source={props.source} />
         </If>
@@ -903,7 +925,7 @@ export function Library(props: {
           setFilter={(f) => filter.set(f)}
           list={bookmarksIn(props.source)}
         />
-      </View>
+      </Scroll>
     </If>
   );
   /**

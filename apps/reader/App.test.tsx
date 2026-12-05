@@ -1431,10 +1431,12 @@ test("desktop: the library's view is a list, cards, headlines or a moodboard", a
   expect(app.shows("text:#rust")).toBe(true);
   await app.chooseMenuItem("Tags");
   await app.waitUntil(() => !app.shows("text:#rust"));
-  expect(app.shows("text:example.com · Homelab · 5 min · Nov 4")).toBe(true);
+  // The meta line: where it is (which truncates), then when (which doesn't).
+  expect(app.shows("text:example.com · Homelab")).toBe(true);
+  expect(app.shows("text:· 5 min · Nov 4")).toBe(true);
   await app.press("id:view-button");
   await app.chooseMenuItem("Bookmark info");
-  await app.waitUntil(() => !app.shows("text:example.com · Homelab · 5 min · Nov 4"));
+  await app.waitUntil(() => !app.shows("text:example.com · Homelab"));
 
   await app.press("id:view-button");
   await app.chooseMenuItem("List");

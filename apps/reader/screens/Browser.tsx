@@ -376,7 +376,15 @@ export function Browser(props: {
                 clipPath: `inset(0 ${100 - Math.round((progress() ?? 0) * 100)}% 0 0)`,
                 opacity: progress() === 1 ? 0 : 1,
                 transitionProperty: "clip-path, opacity",
-                transitionDuration: reduceMotion() ? 0 : (progress() ?? 0) >= 0.8 ? 4000 : 200,
+                // The last stretch creeps (pages stall there), but once
+                // loaded the bar fills and fades at once, not over the creep.
+                transitionDuration: reduceMotion()
+                  ? 0
+                  : progress() === 1
+                    ? 200
+                    : (progress() ?? 0) >= 0.8
+                      ? 4000
+                      : 200,
                 transitionTimingFunction: "ease-out",
               }}
             />

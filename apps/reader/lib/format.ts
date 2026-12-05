@@ -24,11 +24,18 @@ export function shortDate(iso: string, now = new Date(), clock: TimeFormat = "sy
   });
 }
 
-/** Minutes to read at ~230 words a minute (CJK counts as characters, which the server counts as words). */
+/**
+ * Time to read at ~230 words a minute (CJK counts as characters, which the
+ * server counts as words): "9 min", "1 hr 20 min", and for a book "43 hr".
+ */
 export function readingTime(words: number | null): string {
   if (!words) return "";
   const min = Math.max(1, Math.round(words / 230));
-  return `${min} min`;
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  if (h >= 10) return `${Math.round(min / 60).toLocaleString()} hr`;
+  return m ? `${h} hr ${m} min` : `${h} hr`;
 }
 
 /** Search snippets come with `<mark>` around hits; split them into runs. */

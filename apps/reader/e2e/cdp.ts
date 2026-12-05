@@ -50,8 +50,12 @@ export async function launch(opts: {
   // biome-ignore lint/suspicious/noExplicitAny: CDP messages are untyped JSON
   const waiting = new Map<number, (m: any) => void>();
   const consoleLines: string[] = [];
+  /** Who else hears the page's events (a screencast's frames). */
+  // biome-ignore lint/suspicious/noExplicitAny: CDP messages are untyped JSON
+  const listeners = new Set<(m: any) => void>();
   ws.onmessage = (e) => {
     const m = JSON.parse(String(e.data));
+    if (m.id === undefined) for (const l of listeners) l(m);
     if (m.id !== undefined) waiting.get(m.id)?.(m);
     else if (m.method === "Runtime.consoleAPICalled") {
       consoleLines.push(
@@ -92,6 +96,7 @@ export async function launch(opts: {
 
   const page = {
     console: consoleLines,
+    listeners,
     send: s,
     async goto(url: string) {
       await s("Page.navigate", { url });

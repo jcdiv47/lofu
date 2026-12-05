@@ -104,6 +104,7 @@ import {
   protectMath,
   typesetMath,
 } from "../lib/math";
+import { curve } from "../lib/motion";
 import { displayTitle, timeFormat } from "../lib/prefs";
 import {
   collectionName,
@@ -1529,7 +1530,7 @@ function SwipeAway(props: { children: JSX.Element; onRemove: () => void; label: 
         const heading = at + e.velocity.x * 0.2;
         if (!e.cancelled && heading < -width() / 3) {
           void x
-            .timing(-width() - 40, { duration: reduceMotion() ? 0 : 180 })
+            .timing(-width() - 40, { duration: reduceMotion() ? 0 : 180, easing: [...curve.out] })
             .then(() => props.onRemove());
         } else void x.spring(0, { velocity: e.velocity.x, stiffness: 420, damping: 38 });
       }}

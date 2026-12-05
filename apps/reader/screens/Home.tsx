@@ -46,7 +46,7 @@ import {
   type TagSort,
   toggleSection,
 } from "../lib/prefs";
-import { countFor, type Source } from "../lib/store";
+import { countFor, loaded, type Source } from "../lib/store";
 import { filters, type Live, read, tint } from "./Sidebar";
 
 /** The top bar's height under the status bar: iOS 26's bar, or room for the app's round buttons. */
@@ -351,89 +351,98 @@ export function Home(props: {
             </>,
           )}
 
-          {heading(
-            "collections",
-            "Collections",
-            <Button
-              accessibilityLabel="New collection"
-              testID="new-collection"
-              onPress={() => newCollection(props.onSelect)}
-              class={`h-9 w-9 items-center justify-center rounded-full active:opacity-60 ${focusRing}`}
-            >
-              <Icon name="plus" size={20} class="tint-ink" />
-            </Button>,
-          )}
-          <If when={!isCollapsed("collections")}>
-            <If
-              when={sortedCollections().length}
-              else={
-                <Text class="px-5 text-ink-faint" style={{ fontSize: 15 }}>
-                  No collections yet.
-                </Text>
-              }
-            >
-              {group(
-                <Each of={sortedCollections()} key={(c) => c.id}>
-                  {(c, i) =>
-                    // Kept by id: a rename or a new color shows in place.
-                    row(
-                      { kind: "collection", id: c().id },
-                      "folder",
-                      () => c().color ?? tint.folder,
-                      () => c().name,
-                      () => i() === sortedCollections().length - 1,
-                    )
-                  }
-                </Each>,
-              )}
-            </If>
-          </If>
-
-          {heading("filters", "Filters")}
-          <If when={!isCollapsed("filters")}>
-            {group(
-              <Each of={filters()} key={(f) => f.label}>
-                {(f, i) =>
-                  row(
-                    f().source,
-                    f().icon,
-                    () => f().color,
-                    () => f().label,
-                    () => i() === filters().length - 1,
-                    `source-${f().label.toLowerCase()}`,
-                  )
-                }
-              </Each>,
+          {/*
+            The sections wait for the library (the snapshot on the device, a
+            moment after the first frame, or the first sync): drawn before it,
+            the Trash and "No collections yet." sat under the headings and
+            were pushed off the screen as the collections, filters and tags
+            came in. Nothing is under them, so they arrive without moving anything.
+          */}
+          <If when={loaded()}>
+            {heading(
+              "collections",
+              "Collections",
+              <Button
+                accessibilityLabel="New collection"
+                testID="new-collection"
+                onPress={() => newCollection(props.onSelect)}
+                class={`h-9 w-9 items-center justify-center rounded-full active:opacity-60 ${focusRing}`}
+              >
+                <Icon name="plus" size={20} class="tint-ink" />
+              </Button>,
             )}
-          </If>
+            <If when={!isCollapsed("collections")}>
+              <If
+                when={sortedCollections().length}
+                else={
+                  <Text class="px-5 text-ink-faint" style={{ fontSize: 15 }}>
+                    No collections yet.
+                  </Text>
+                }
+              >
+                {group(
+                  <Each of={sortedCollections()} key={(c) => c.id}>
+                    {(c, i) =>
+                      // Kept by id: a rename or a new color shows in place.
+                      row(
+                        { kind: "collection", id: c().id },
+                        "folder",
+                        () => c().color ?? tint.folder,
+                        () => c().name,
+                        () => i() === sortedCollections().length - 1,
+                      )
+                    }
+                  </Each>,
+                )}
+              </If>
+            </If>
 
-          <If when={sortedTags().length}>
-            {heading("tags", "Tags")}
-            <If when={!isCollapsed("tags")}>
+            {heading("filters", "Filters")}
+            <If when={!isCollapsed("filters")}>
               {group(
-                <Each of={sortedTags()} key={(t) => t.name}>
-                  {(t, i) =>
+                <Each of={filters()} key={(f) => f.label}>
+                  {(f, i) =>
                     row(
-                      { kind: "tag", name: t().name },
-                      "hash",
-                      tint.tag,
-                      () => t().name,
-                      () => i() === sortedTags().length - 1,
+                      f().source,
+                      f().icon,
+                      () => f().color,
+                      () => f().label,
+                      () => i() === filters().length - 1,
+                      `source-${f().label.toLowerCase()}`,
                     )
                   }
                 </Each>,
               )}
             </If>
-          </If>
 
-          {/* The Trash, last: deleted bookmarks wait there until they're deleted again. */}
-          <View class="pt-7">
-            {group(row({ kind: "trash" }, "trash", tint.trash, "Trash", true, "source-trash"))}
-          </View>
-          {/* When it last synced, or what keeps it from syncing. */}
-          <View class="items-center pt-4">
-            <SyncCaption />
-          </View>
+            <If when={sortedTags().length}>
+              {heading("tags", "Tags")}
+              <If when={!isCollapsed("tags")}>
+                {group(
+                  <Each of={sortedTags()} key={(t) => t.name}>
+                    {(t, i) =>
+                      row(
+                        { kind: "tag", name: t().name },
+                        "hash",
+                        tint.tag,
+                        () => t().name,
+                        () => i() === sortedTags().length - 1,
+                      )
+                    }
+                  </Each>,
+                )}
+              </If>
+            </If>
+
+            {/* The Trash, last: deleted bookmarks wait there until they're deleted again. */}
+            <View class="pt-7">
+              {group(row({ kind: "trash" }, "trash", tint.trash, "Trash", true, "source-trash"))}
+            </View>
+            {/* When it last synced, or what keeps it from syncing. */}
+            <View class="items-center pt-4">
+              <SyncCaption />
+            </View>
+          </If>
         </If>
       </Scroll>
 
