@@ -15,6 +15,7 @@ import {
 import {
   type BookmarkType,
   countFor,
+  loaded,
   moveCollectionTo,
   offline,
   outbox,
@@ -123,7 +124,7 @@ export function Sources(props: { selected: () => Source | null; onSelect: (s: So
           {read(label)}
         </Text>
         <Text class="text-ink-faint" style={{ fontSize: 11, fontVariant: ["tabular-nums"] }}>
-          {countFor(source) || ""}
+          {countFor(source) ? countFor(source).toLocaleString() : ""}
         </Text>
       </View>
     );
@@ -234,52 +235,74 @@ export function Sources(props: { selected: () => Source | null; onSelect: (s: So
           testID: "new-collection",
           run: () => void newCollectionPrompt((id) => props.onSelect({ kind: "collection", id })),
         })}
-        <If when={!isCollapsed("collections")}>
-          <View class="gap-px px-2" testID="collections">
-            <Each of={sortedCollections()} key={(c) => c.id}>
-              {(c, i) =>
-                // Kept by id: the name follows a rename in place.
-                row(
-                  { kind: "collection", id: c().id },
-                  "folder",
-                  () => c().name,
-                  `collection-${c().id}`,
-                  tint.folder,
-                  draggable(c().id, i),
-                )
-              }
-            </Each>
-            <If when={slot() >= 0}>
-              <View
-                testID="drop-line"
-                class="absolute right-2 left-2 rounded-[1px] bg-stamp"
-                style={{
-                  pointerEvents: "none",
-                  zIndex: 1,
-                  top: slot() * ROW - 1.5,
-                  height: 2,
-                }}
-              />
-            </If>
-          </View>
-        </If>
-        {/* The kinds of page are in the toolbar's Filter menu, not here. */}
-        <If when={sortedTags().length}>
-          {heading("tags", "Tags")}
-          <If when={!isCollapsed("tags")}>
-            <View class="gap-px px-2">
-              <Each of={sortedTags()} key={(t) => t.name}>
-                {(t) =>
-                  row({ kind: "tag", name: t().name }, "hash", () => t().name, undefined, tint.tag)
+        {/*
+          The collections, tags and Trash wait for the library (the snapshot
+          on the device, or the first sync): drawn before it, the Trash sat
+          under the headings and moved down as they filled.
+        */}
+        <If when={loaded()}>
+          {/* None yet: say so, as the phone's Library page does, not a bare heading. */}
+          <If when={!isCollapsed("collections") && !sortedCollections().length}>
+            <Text
+              class="text-ink-faint"
+              style={{ fontSize: 12, paddingLeft: 16, paddingVertical: 4 }}
+            >
+              No collections yet
+            </Text>
+          </If>
+          <If when={!isCollapsed("collections")}>
+            <View class="gap-px px-2" testID="collections">
+              <Each of={sortedCollections()} key={(c) => c.id}>
+                {(c, i) =>
+                  // Kept by id: the name follows a rename in place.
+                  row(
+                    { kind: "collection", id: c().id },
+                    "folder",
+                    () => c().name,
+                    `collection-${c().id}`,
+                    tint.folder,
+                    draggable(c().id, i),
+                  )
                 }
               </Each>
+              <If when={slot() >= 0}>
+                <View
+                  testID="drop-line"
+                  class="absolute right-2 left-2 rounded-[1px] bg-stamp"
+                  style={{
+                    pointerEvents: "none",
+                    zIndex: 1,
+                    top: slot() * ROW - 1.5,
+                    height: 2,
+                  }}
+                />
+              </If>
             </View>
           </If>
+          {/* The kinds of page are in the toolbar's Filter menu, not here. */}
+          <If when={sortedTags().length}>
+            {heading("tags", "Tags")}
+            <If when={!isCollapsed("tags")}>
+              <View class="gap-px px-2">
+                <Each of={sortedTags()} key={(t) => t.name}>
+                  {(t) =>
+                    row(
+                      { kind: "tag", name: t().name },
+                      "hash",
+                      () => t().name,
+                      undefined,
+                      tint.tag,
+                    )
+                  }
+                </Each>
+              </View>
+            </If>
+          </If>
+          {/* The Trash last, apart from the rest. */}
+          <View class="gap-px px-2" style={{ paddingTop: 14 }}>
+            {row({ kind: "trash" }, "trash", "Trash", "source-trash", tint.trash)}
+          </View>
         </If>
-        {/* The Trash last, apart from the rest. */}
-        <View class="gap-px px-2" style={{ paddingTop: 14 }}>
-          {row({ kind: "trash" }, "trash", "Trash", "source-trash", tint.trash)}
-        </View>
       </Scroll>
       <SyncFoot />
     </View>

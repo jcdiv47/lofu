@@ -177,20 +177,22 @@ function HighlightMark(props: { n: number; maxScale?: number }) {
 }
 
 /**
- * The meta line's words in one run, so they truncate as a whole: the site,
- * the collection (outside one), how long it takes to read and when it was
- * saved. Phones put the date before the minutes, as the design's rows do.
+ * The meta line's words in two runs: where it is (the site, and the
+ * collection outside one), which truncates, and how long it takes to read
+ * and when it was saved, which never does: a collection's long name gives
+ * way before the date. Phones put the date before the minutes, as the
+ * design's rows do. Separate runs also keep a right-to-left collection name
+ * from reordering the numbers around it.
  */
-export const metaText = (b: Bookmark, showCollection: boolean, phone?: boolean) => {
+export const metaParts = (b: Bookmark, showCollection: boolean, phone?: boolean) => {
   const date = shortDate(b.createdAt, undefined, timeFormat());
   const minutes = readingTime(b.wordCount);
-  return [
-    b.domain.replace(/^www\./, ""),
-    showCollection ? collectionName(b.collectionId) : "",
-    ...(phone ? [date, minutes] : [minutes, date]),
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  return {
+    where: [b.domain.replace(/^www\./, ""), showCollection ? collectionName(b.collectionId) : ""]
+      .filter(Boolean)
+      .join(" · "),
+    when: (phone ? [date, minutes] : [minutes, date]).filter(Boolean).join(" · "),
+  };
 };
 
 /** The site's icon, then "site · collection · 9 min · Nov 14" and the marks. */
@@ -202,16 +204,27 @@ function MetaLine(props: {
   phone?: boolean;
   maxScale?: number;
 }) {
+  const parts = () => metaParts(props.b, props.showCollection, props.phone);
+  const size = () => (props.phone ? 12 : 11.5);
   return (
     <View class="flex-row items-center" style={{ gap: 5 }}>
       <Favicon url={props.b.faviconUrl} domain={props.b.domain} size={props.phone ? 16 : 14} />
       <Text
         class="min-w-0 shrink truncate text-ink-faint"
         maxFontSizeMultiplier={props.maxScale}
-        style={{ fontSize: props.phone ? 12 : 11.5 }}
+        style={{ fontSize: size() }}
       >
-        {metaText(props.b, props.showCollection, props.phone)}
+        {parts().where}
       </Text>
+      <If when={parts().when}>
+        <Text
+          class="shrink-0 text-ink-faint"
+          maxFontSizeMultiplier={props.maxScale}
+          style={{ fontSize: size(), marginLeft: -2, fontVariant: ["tabular-nums"] }}
+        >
+          {`· ${parts().when}`}
+        </Text>
+      </If>
       <Marks b={props.b} highlights={props.highlights} maxScale={props.maxScale} />
     </View>
   );
@@ -732,30 +745,43 @@ export function BookmarkHeadline(props: ItemProps) {
           style={{ width: 28, height: 20, borderRadius: 4, objectFit: "cover" }}
         />
       </If>
-      <If when={on("title")}>
-        <Text
-          class="min-w-0 truncate text-ink"
-          style={{ fontSize: 14, lineHeight: 18, fontWeight: "500", flexShrink: 1 }}
-        >
-          {displayTitle(b())}
-        </Text>
-      </If>
-      {extras()}
-      <View class="flex-1" />
+      {/*
+        The title and its extras share the room the row's end leaves them, in
+        a box of their own: beside a spacer, a long title (a URL with no
+        spaces) shrank to nothing while the spacer kept the free space.
+      */}
+      <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+        <If when={on("title")}>
+          <Text
+            class="min-w-0 truncate text-ink"
+            style={{ fontSize: 14, lineHeight: 18, fontWeight: "500", flexShrink: 1 }}
+          >
+            {displayTitle(b())}
+          </Text>
+        </If>
+        {extras()}
+      </View>
       {/* The marks, then the site and the date at the row's end. */}
       <If when={on("info")} else={<HighlightCount b={b()} on={on} />}>
         <View class="shrink-0 flex-row items-center gap-2.5">
           <If when={on("highlights") && highlightCount(b().id) > 0}>
             <HighlightMark n={highlightCount(b().id)} />
           </If>
-          <Text class="truncate text-ink-faint" style={{ fontSize: 12, maxWidth: 220 }}>
-            {[
-              b().domain.replace(/^www\./, ""),
-              props.showCollection ? collectionName(b().collectionId) : "",
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </Text>
+          {/*
+            The cap is the box's: on the text itself it clipped the drawing
+            but not the width the row gave it, which left a gap as wide as a
+            long collection's name and took it from the title.
+          */}
+          <View class="min-w-0 shrink" style={{ maxWidth: 220 }}>
+            <Text class="truncate text-ink-faint" style={{ fontSize: 12 }}>
+              {[
+                b().domain.replace(/^www\./, ""),
+                props.showCollection ? collectionName(b().collectionId) : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </Text>
+          </View>
           <Text class="text-ink-faint" style={{ fontSize: 12, fontVariant: ["tabular-nums"] }}>
             {shortDate(b().createdAt, undefined, timeFormat())}
           </Text>

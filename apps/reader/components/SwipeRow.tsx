@@ -20,7 +20,7 @@ import {
 } from "../lib/actions";
 import type { Bookmark } from "../lib/api";
 import { glyphColors, look } from "../lib/look";
-import { glideNext } from "../lib/motion";
+import { curve, glideNext } from "../lib/motion";
 import { inTrash, restoreBookmark } from "../lib/store";
 import { BookmarkHeadline, BookmarkRow, type Shows } from "./BookmarkCard";
 import { focusRing, Icon, type IconName } from "./ui";
@@ -159,7 +159,8 @@ export function SwipeRow(props: {
     // the window's on a phone: no row measures itself for it.
     open.set(null);
     if (closeOpen === close) closeOpen = null;
-    if (!reduceMotion()) await x.timing(-windowSize().width, { duration: 180 });
+    if (!reduceMotion())
+      await x.timing(-windowSize().width, { duration: 180, easing: [...curve.out] });
     await deleteBookmark(item);
   };
 

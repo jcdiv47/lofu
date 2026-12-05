@@ -21,7 +21,7 @@ import { isAvailable as desktopApp, Menu } from "nsh/desktop";
 import logo from "../assets/logo.png";
 import { nativeControls, SystemGlassButton } from "../components/native";
 import { SheetHeader } from "../components/Sheet";
-import { ActionButton, ErrorText, focusRing, Icon, type IconName } from "../components/ui";
+import { ActionButton, ErrorText, focusRing, Icon, type IconName, press } from "../components/ui";
 import { hasBrowser, openWays, systemMenu, systemMenus } from "../lib/actions";
 import { api, loadSettings, normalizeServer, saveSettings } from "../lib/api";
 import {
@@ -141,6 +141,22 @@ const macFieldClass =
   "w-full rounded-md border border-rule bg-card px-2 text-ink placeholder:text-ink-faint focus:border-stamp";
 
 /**
+ * Where the server's answer goes when it refuses: two lines kept for it
+ * (the longest the form sets), empty or not. The answer comes seconds after
+ * Connect is pressed; given room only then, it pushed Connect and the
+ * centred form under the pointer.
+ */
+function ErrorSlot(props: { error: string }) {
+  return (
+    <View style={{ minHeight: 38 }}>
+      <If when={props.error}>
+        <ErrorText testID="settings-error" text={props.error} />
+      </If>
+    </View>
+  );
+}
+
+/**
  * Connecting to a server: the whole window on first launch (and after Sign
  * Out), and the phone's "Change Server or Token…". The Mac centres the
  * mascot, the name and two fields; a phone has them down its left, the
@@ -215,17 +231,27 @@ export function Connect(props: { onDone: () => void; onCancel?: () => void; firs
             {field("token", "API token (lofu_…)", "text-ink placeholder:text-ink-faint", 52)}
           </View>
         </View>
-        <Text class="px-5 text-ink-faint" style={{ fontSize: 13, lineHeight: 18 }}>
-          Make a token on the server with{" "}
-          <Text style={{ fontFamily: fonts.mono, fontSize: 12 }}>{TOKEN_COMMAND}</Text>.
-          {platform.os === "ios" ? " The share extension uses this login too." : ""}
-        </Text>
-      </View>
-      <If when={c.error()}>
-        <View class="px-5">
-          <ErrorText testID="settings-error" text={c.error()} />
+        {/* The command on a line of its own: it never breaks inside, and a
+            press-and-hold or a drag selects it whole, to copy. (Set inline,
+            the web measured the words before it at the command's size and
+            drew the command over them.) */}
+        <View class="gap-0.5 px-5">
+          <Text class="text-ink-faint" style={{ fontSize: 13, lineHeight: 18 }}>
+            Make a token on the server with
+            {platform.os === "ios" ? " (the share extension uses this login too):" : ":"}
+          </Text>
+          <Text
+            testID="token-command"
+            class="text-ink-soft"
+            style={{ fontFamily: fonts.mono, fontSize: 12, lineHeight: 18, userSelect: "text" }}
+          >
+            {TOKEN_COMMAND}
+          </Text>
         </View>
-      </If>
+        <View class="px-5">
+          <ErrorSlot error={c.error()} />
+        </View>
+      </View>
       <Button
         testID="connect"
         ref={(r) => {
@@ -234,7 +260,7 @@ export function Connect(props: { onDone: () => void; onCancel?: () => void; firs
         accessibilityLabel="Connect"
         busy={c.busy()}
         onPress={() => void c.connect(() => tokenInput?.blur())}
-        class={`h-[52px] items-center justify-center rounded-full bg-card active:opacity-60 ${focusRing}`}
+        class={`h-[52px] items-center justify-center rounded-full bg-card active:opacity-60 ${press} ${focusRing}`}
         style={{ borderCurve: "continuous", boxShadow: look().shadow }}
       >
         <Text
@@ -266,9 +292,7 @@ export function Connect(props: { onDone: () => void; onCancel?: () => void; firs
           A token comes from <Text style={{ fontFamily: fonts.mono }}>{TOKEN_COMMAND}</Text> on the
           server.
         </Text>
-        <If when={c.error()}>
-          <ErrorText testID="settings-error" text={c.error()} />
-        </If>
+        <ErrorSlot error={c.error()} />
       </View>
       <View class="mt-5 flex-row items-center gap-2">
         <If when={props.onCancel}>

@@ -70,6 +70,7 @@ import upDownIcon from "../assets/icons/updown.svg";
 import videoIcon from "../assets/icons/video.svg";
 import windowIcon from "../assets/icons/window.svg";
 import { backdropBlur, glass, hasGlass, look, monogramColors } from "../lib/look";
+import { css, curve } from "../lib/motion";
 import { lastSynced, offline, outbox, syncError, syncing } from "../lib/store";
 import {
   nativeControls,
@@ -208,6 +209,13 @@ export function IconButton(props: {
  * `destructive` (that capsule, its title red) and `cancel` (a quiet grey
  * pill beside a primary). `compact`: the Mac's dialogs' smaller buttons.
  */
+/**
+ * A button's press: it gives a little under the finger (and dims, as each
+ * variant says), easing back on the app's `curve.out` when let go. With
+ * reduced motion it only dims.
+ */
+export const press = `transition duration-150 ease-[${css(curve.out)}] motion-safe:active:scale-[0.97]`;
+
 export function ActionButton(props: {
   label: string;
   onPress: () => void;
@@ -240,7 +248,7 @@ export function ActionButton(props: {
       busy={props.busy}
       disabled={props.disabled}
       onPress={props.onPress}
-      class={`${box()} ${focusRing} disabled:opacity-50 ${props.busy ? "opacity-60" : ""}`}
+      class={`${box()} ${press} ${focusRing} disabled:opacity-50 ${props.busy ? "opacity-60" : ""}`}
     >
       <Text
         class={
@@ -287,13 +295,19 @@ export function ErrorText(props: { text: string; testID?: string }) {
 /**
  * The surface of the app's drawn popups (the web's menus, the search box's
  * suggestions): the raised card, ruled, with a lifted shadow. Reactive
- * (the shadow reads `look()`).
+ * (the shadow reads `look()`). It grows out of the corner nearest what
+ * opened it (`origin`: under a trigger's start, its end, or the pointer
+ * for a context menu, which opens down and to the right of it), on the
+ * app's `curve.out`, and goes quicker than it came. With reduced motion it
+ * only fades.
  */
-export const popupSurface = () => ({
-  popupClass: `rounded-xl border border-rule bg-card-hover p-1.5 transition duration-100 ease-out motion-reduce:transition-none`,
+export const popupSurface = (
+  origin: "origin-top-left" | "origin-top-right" = "origin-top-left",
+) => ({
+  popupClass: `rounded-xl border border-rule bg-card-hover p-1.5 ${origin} transition duration-150 ease-[${css(curve.out)}]`,
   popupStyle: { boxShadow: look().popupShadow },
-  popupStartingClass: "opacity-0 scale-95",
-  popupEndingClass: "opacity-0",
+  popupStartingClass: "opacity-0 scale-95 motion-reduce:scale-100",
+  popupEndingClass: "opacity-0 duration-100",
 });
 
 /**

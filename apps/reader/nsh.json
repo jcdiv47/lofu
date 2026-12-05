@@ -53,6 +53,9 @@
       "usesNonExemptEncryption": false
     }
   },
+  "web": {
+    "host": "web/host.js"
+  },
   "window": {
     "titleBar": {
       "style": "hidden"

@@ -17,6 +17,7 @@ import {
   without,
 } from "../lib/filters";
 import { look } from "../lib/look";
+import { css, curve } from "../lib/motion";
 import {
   applyViewToAll,
   type BookmarkSort,
@@ -851,10 +852,10 @@ export function EntryMenu(props: {
       align="end"
       offset={8}
       margin={8}
-      popupClass="min-w-[260px] rounded-[26px] border border-rule bg-card p-1.5 transition duration-150 ease-out motion-reduce:transition-none"
+      popupClass={`min-w-[260px] rounded-[26px] border border-rule bg-card p-1.5 origin-top-right transition duration-200 ease-[${css(curve.out)}]`}
       popupStyle={{ boxShadow: look().menuShadow }}
-      popupStartingClass="opacity-0 scale-90"
-      popupEndingClass="opacity-0"
+      popupStartingClass="opacity-0 scale-95 motion-reduce:scale-100"
+      popupEndingClass="opacity-0 duration-100"
       backdropClass="bg-black/15"
     >
       {rows(props.entries())}

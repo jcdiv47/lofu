@@ -13,6 +13,7 @@ import { isAvailable as desktopMenus, Menu } from "nsh/desktop";
 import { systemMenu, systemMenus } from "../lib/actions";
 import type { Bookmark } from "../lib/api";
 import { fonts } from "../lib/look";
+import { css, curve } from "../lib/motion";
 import { sortedCollections } from "../lib/prefs";
 import { bookmark as current, updateBookmark } from "../lib/store";
 import { SheetHeader } from "./Sheet";
@@ -358,7 +359,7 @@ function Toggle(props: { value: Signal<boolean>; label: string; size: "small" | 
       onChange={({ checked }) => props.value.set(checked)}
       trackClass={`rounded-full bg-field checked:bg-ok transition-colors duration-150 ${focusRing}`}
       trackStyle={{ width: large ? 51 : 32, height: large ? 31 : 18, padding: 2 }}
-      thumbClass={`rounded-full bg-white transition-transform duration-150 ${
+      thumbClass={`rounded-full bg-white transition-transform duration-150 ease-[${css(curve.out)}] ${
         large ? "checked:translate-x-5" : "checked:translate-x-3.5"
       }`}
       thumbStyle={{
