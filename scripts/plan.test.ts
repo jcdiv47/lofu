@@ -26,4 +26,6 @@ test("each part's own files run its checks", () => {
   expect(names(["apps/extension/lib/api.ts"])).toContain("extension e2e");
   expect(names(["crates/lofu-cli/src/main.rs"])).toContain("cargo test");
   expect(names(["skills/lofu/SKILL.md"])).toContain("cargo test");
+  expect(names(["apps/apple/src/lib.rs"])).toContain("apple test");
+  expect(names(["apps/apple/src/lib.rs"])).not.toContain("reader");
 });

@@ -64,6 +64,18 @@ export function plan(changed: string[], all = false): Step[] {
       },
       { name: "cargo test", run: ["cargo", "test", "-p", "lofu-cli"] },
     );
+  if (touches("apps/apple/")) {
+    const manifest = ["--manifest-path", "apps/apple/Cargo.toml"];
+    steps.push(
+      { name: "apple fmt", run: ["cargo", "fmt", ...manifest, "--check"] },
+      {
+        name: "apple clippy",
+        run: ["cargo", "clippy", ...manifest, "--all-targets", "--", "-D", "warnings"],
+      },
+      { name: "apple test", run: ["cargo", "test", ...manifest] },
+      { name: "apple screens", run: ["apps/apple/screens.sh"], screens: "apps/apple/screens/" },
+    );
+  }
   if (touches("apps/extension/", ...sharedFilesUsedBy("apps/extension")))
     steps.push(
       { name: "extension build", run: ["bun", "run", "ext:build"] },

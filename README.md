@@ -38,7 +38,8 @@
 | Path | Description |
 | --- | --- |
 | [`apps/server`](apps/server) | Bun + Hono API, SQLite storage, durable job queue, extraction workers, search indexer |
-| [`apps/reader`](apps/reader/README.md) | Cross-platform [Native Shell](https://nsh.dev) app (macOS, iOS, Android, web) for library, search, reading, and highlights |
+| [`apps/apple`](apps/apple/README.md) | The macOS and iOS app, in Rust on [Rune](https://github.com/anomalyco/rune): library, search, reading, and highlights |
+| [`apps/reader`](apps/reader/README.md) | Cross-platform [Native Shell](https://nsh.dev) app (Android, web; formerly also macOS and iOS) for library, search, reading, and highlights |
 | [`apps/extension`](apps/extension) | WXT browser extension for Chrome, Edge, Brave, and Firefox |
 | [`crates/lofu-cli`](crates/lofu-cli) | Static Rust CLI (`lofu`) for humans and AI agents |
 | [`packages/shared`](packages/shared) | Zod schemas (API contract &rarr; OpenAPI 3.1), URL normalization, and highlight anchoring |
@@ -142,7 +143,16 @@ Saving a web page means fetching untrusted URLs and, for JS-only sites, executin
 
 ## Clients
 
-### Reader App (macOS, iOS, Android, Web)
+### macOS and iOS App
+
+[`apps/apple`](apps/apple/README.md) is the Mac and iPhone app, written in Rust on [Rune](https://github.com/anomalyco/rune), a GPU-rendered UI framework: a sidebar of sources beside the list (or a navigation stack on a phone), server search with an on-device fallback, and a reader for the saved text with its pictures and W3C-anchored highlights. It keeps the library mirrored through `/v1/sync` and articles on the device for reading offline.
+
+```sh
+apps/apple/bundle.sh mac --release --open        # → apps/apple/target/macos/release/lofu.app
+apps/apple/bundle.sh ios-sim --install           # the booted iOS Simulator
+```
+
+### Reader App (Android, Web)
 
 The reader app in [`apps/reader`](apps/reader/README.md) is a single TSX + Rust codebase built on [Native Shell](https://nsh.dev), running natively on macOS (AppKit), iOS (UIKit), Android, and the web. It maintains an offline local mirror via `/v1/sync`, caches articles for offline reading, and supports collections, tags, search, and W3C-anchored highlights.
 
