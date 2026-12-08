@@ -23,6 +23,14 @@ go tool mygo build -platform ios/simulator
 go tool mygo build -platform ios        # a signed .ipa (needs a provisioning profile)
 ```
 
+`mygo.config.ts` builds **lofu dev** (`app.lofu.reader.dev`) with `LOFU_DEV=1`, which installs beside the release (`dev.jcdiv47.lofu`) and the nsh builds (`app.lofu.reader`) rather than replacing them:
+
+```sh
+LOFU_DEV=1 go tool mygo build -skip-dmg && ditto "build/darwin-arm64/lofu dev.app" "/Applications/lofu dev.app"
+LOFU_DEV=1 LOFU_IOS_TEAM=<team id> go tool mygo build -platform ios   # signed with the team's development profile
+xcrun devicectl device install app --device <udid> build/ios-arm64/lofu-dev-2.0.0.ipa
+```
+
 The first launch asks for the server and a token. `LOFU_URL` and `LOFU_TOKEN` in the environment sign in without asking, for tests (`SIMCTL_CHILD_LOFU_URL` on a simulator).
 
 ## Checks

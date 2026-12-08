@@ -1,7 +1,0 @@
-{
-  "name": "lofu",
-  "slug": "lofu",
-  "identifier": "app.lofu.reader",
-  "version": "2.0.0",
-  "out": "build"
-}
