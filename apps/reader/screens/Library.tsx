@@ -1256,7 +1256,7 @@ export function Library(props: {
                   <List
                     each={items()}
                     keyExtractor={(i) => i.b.id}
-                    estimatedItemSize={headlines ? 40 : 100}
+                    estimatedItemSize={headlines ? 40 : 120}
                     testID="library-list"
                     class="flex-1"
                     contentStyle={{

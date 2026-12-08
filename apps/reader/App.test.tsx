@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { shortDate, timeOfDay } from "./lib/format";
+import { shortDate, timeAgo, timeOfDay } from "./lib/format";
 
 const S = "https://lofu.test";
 const saved = { storage: { server: S, token: "lofu_test" } };
@@ -869,6 +869,13 @@ test("times are shown on the clock Settings chooses", async () => {
   expect(timeOfDay(new Date(2026, 10, 27, 0, 5), "12h")).toBe("12:05 AM");
   expect(timeOfDay(new Date(2026, 10, 27, 9, 5), "24h")).toBe("09:05");
   expect(shortDate(at.toISOString(), at, "24h")).toBe("15:43");
+  const ago = (ms: number) => timeAgo(new Date(at.getTime() - ms).toISOString(), at);
+  expect(ago(20_000)).toBe("just now");
+  expect(ago(11 * 60_000)).toBe("11 min ago");
+  expect(ago(22 * 3_600_000)).toBe("22 h ago");
+  expect(ago(3 * 86_400_000)).toBe(
+    new Date(2026, 10, 24).toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+  );
 
   const app = await open("./App.tsx", { ...desktop, network: readable });
   await app.waitFor("text:Article a");

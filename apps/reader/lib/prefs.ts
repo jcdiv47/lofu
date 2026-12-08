@@ -217,7 +217,7 @@ export const showFields: [ShowField, string][] = [
 
 /** What each view shows at first: Raindrop's (cards and the list as its menus had them). */
 const SHOW_DEFAULTS: Record<BookmarkView, ShowField[]> = {
-  list: ["cover", "title", "note", "highlights", "tags", "info"],
+  list: ["cover", "title", "description", "note", "highlights", "tags", "info"],
   cards: ["cover", "title", "highlights", "tags", "info"],
   headlines: ["title", "highlights", "info"],
   moodboard: ["cover", "title", "info"],

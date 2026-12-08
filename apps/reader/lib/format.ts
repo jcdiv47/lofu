@@ -25,6 +25,25 @@ export function shortDate(iso: string, now = new Date(), clock: TimeFormat = "sy
 }
 
 /**
+ * How long ago, for the wide list's rows: "just now", "12 min ago", "22 h ago"
+ * within a day, then the date as `shortDate` gives it ("Dec 5").
+ */
+export function timeAgo(iso: string, now = new Date()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const min = Math.floor((now.getTime() - d.getTime()) / 60_000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  if (min < 24 * 60) return `${Math.floor(min / 60)} h ago`;
+  const sameYear = d.getFullYear() === now.getFullYear();
+  return d.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? {} : { year: "numeric" }),
+  });
+}
+
+/**
  * Time to read at ~230 words a minute (CJK counts as characters, which the
  * server counts as words): "9 min", "1 hr 20 min", and for a book "43 hr".
  */

@@ -3,7 +3,7 @@ import { nativeMenus, showBookmarkMenu } from "../lib/actions";
 import type { Bookmark } from "../lib/api";
 import { isKept } from "../lib/articles";
 import { onDisk } from "../lib/files";
-import { markRuns, readingTime, shortDate } from "../lib/format";
+import { markRuns, readingTime, shortDate, timeAgo } from "../lib/format";
 import { fonts, glyphColors, look } from "../lib/look";
 import { motion } from "../lib/motion";
 import { displayTitle, type ShowField, timeFormat } from "../lib/prefs";
@@ -184,8 +184,13 @@ function HighlightMark(props: { n: number; maxScale?: number }) {
  * design's rows do. Separate runs also keep a right-to-left collection name
  * from reordering the numbers around it.
  */
-export const metaParts = (b: Bookmark, showCollection: boolean, phone?: boolean) => {
-  const date = shortDate(b.createdAt, undefined, timeFormat());
+export const metaParts = (
+  b: Bookmark,
+  showCollection: boolean,
+  phone?: boolean,
+  relative?: boolean,
+) => {
+  const date = relative ? timeAgo(b.createdAt) : shortDate(b.createdAt, undefined, timeFormat());
   const minutes = readingTime(b.wordCount);
   return {
     where: [b.domain.replace(/^www\./, ""), showCollection ? collectionName(b.collectionId) : ""]
@@ -202,13 +207,19 @@ function MetaLine(props: {
   highlights?: boolean;
   /** A phone's: a larger icon and the date before the minutes. */
   phone?: boolean;
+  /** The wide list's: the phone's icon, a larger size, the minutes first and the time ago. */
+  large?: boolean;
   maxScale?: number;
 }) {
-  const parts = () => metaParts(props.b, props.showCollection, props.phone);
-  const size = () => (props.phone ? 12 : 11.5);
+  const parts = () => metaParts(props.b, props.showCollection, props.phone, props.large);
+  const size = () => (props.large ? 13 : props.phone ? 12 : 11.5);
   return (
-    <View class="flex-row items-center" style={{ gap: 5 }}>
-      <Favicon url={props.b.faviconUrl} domain={props.b.domain} size={props.phone ? 16 : 14} />
+    <View class="flex-row items-center" style={{ gap: props.large ? 7 : 5 }}>
+      <Favicon
+        url={props.b.faviconUrl}
+        domain={props.b.domain}
+        size={props.phone || props.large ? 16 : 14}
+      />
       <Text
         class="min-w-0 shrink truncate text-ink-faint"
         maxFontSizeMultiplier={props.maxScale}
@@ -571,43 +582,30 @@ export function BookmarkRow(props: {
 }
 
 /**
- * A row of the wide window's *List*: the cover beside the title and what
- * *Show in List* asks for, on whichever side *Cover position* says.
+ * A row of the wide window's *List*, set like a reading list: the meta line
+ * (site, minutes, date) over the title and excerpt in serif, a cover beside
+ * them on whichever side *Cover position* says (none for a page without one),
+ * and a hairline under it from the text's edge.
  */
 export function BookmarkListRow(props: ItemProps & { coverLeft?: boolean }) {
   const b = () => props.b;
   const on = (f: ShowField) => !props.show || props.show(f);
   const thumbFailed = signal<string | null>(null);
+  const excerpt = () => (on("description") ? excerptOf(b()) : "");
   const thumb = () => (
-    <If when={on("cover")}>
-      <View
-        class={`items-center justify-center overflow-hidden ${b().coverUrl && thumbFailed() !== b().coverUrl ? "bg-paper-deep" : "bg-card"}`}
+    <If when={on("cover") && b().coverUrl && thumbFailed() !== b().coverUrl}>
+      <Image
+        class="shrink-0 bg-paper-deep"
+        src={b().coverUrl ?? ""}
+        onError={() => thumbFailed.set(b().coverUrl)}
         style={{
-          width: 96,
-          height: 64,
+          width: 112,
+          height: 76,
           borderRadius: 8,
           borderCurve: "continuous",
+          objectFit: "cover",
         }}
-      >
-        <If
-          when={b().coverUrl && thumbFailed() !== b().coverUrl}
-          else={
-            // No cover: the site's initial on a card, as the phone's rows have it.
-            <Text
-              class="text-stamp"
-              style={{ fontFamily: fonts.serif, fontSize: 26, lineHeight: 32, fontWeight: "600" }}
-            >
-              {(b().domain.replace(/^www\./, "")[0] ?? "?").toUpperCase()}
-            </Text>
-          }
-        >
-          <Image
-            src={b().coverUrl ?? ""}
-            onError={() => thumbFailed.set(b().coverUrl)}
-            style={{ width: 96, height: 64, objectFit: "cover" }}
-          />
-        </If>
-      </View>
+      />
     </If>
   );
   const row = (
@@ -621,18 +619,27 @@ export function BookmarkListRow(props: ItemProps & { coverLeft?: boolean }) {
       onContextMenu={
         nativeMenus ? (e) => void showBookmarkMenu(b(), { at: e.pagePosition }) : undefined
       }
-      class="flex-row gap-3.5 rounded-xl px-4 py-3 hover:bg-card-hover active:bg-selected"
+      class="flex-row items-center gap-5 rounded-xl px-4 py-4 hover:bg-card-hover active:bg-selected"
       style={props.drag?.style()}
     >
+      <View class="absolute right-4 bottom-0 left-4 bg-rule" style={{ height: 1 / pixelRatio() }} />
       <If when={props.coverLeft}>{thumb()}</If>
-      <View class="min-w-0 flex-1 gap-1">
+      <View class="min-w-0 flex-1" style={{ gap: 5 }}>
+        <If when={on("info")} else={<HighlightCount b={b()} on={on} />}>
+          <MetaLine
+            b={b()}
+            large
+            showCollection={props.showCollection}
+            highlights={on("highlights")}
+          />
+        </If>
         <If when={on("title")}>
           <Text
             class="text-ink"
             style={{
               fontFamily: fonts.serif,
-              fontSize: 15.5,
-              lineHeight: 20,
+              fontSize: 17,
+              lineHeight: 23,
               fontWeight: "600",
               numberOfLines: 2,
             }}
@@ -640,7 +647,35 @@ export function BookmarkListRow(props: ItemProps & { coverLeft?: boolean }) {
             {displayTitle(b())}
           </Text>
         </If>
-        <Details {...props} lines={2} />
+        <If
+          when={props.snippet}
+          else={
+            <If when={excerpt()}>
+              <Text
+                class="text-ink-soft"
+                style={{
+                  fontFamily: fonts.serif,
+                  fontSize: 15,
+                  lineHeight: 21,
+                  fontWeight: "400",
+                  numberOfLines: 2,
+                }}
+              >
+                {excerpt()}
+              </Text>
+            </If>
+          }
+        >
+          <Snippet text={props.snippet ?? ""} lines={2} />
+        </If>
+        <If when={on("note") && b().note}>
+          <Note text={b().note ?? ""} lines={2} />
+        </If>
+        <If when={on("tags") && b().tags.length}>
+          <Text class="truncate text-tag" style={{ fontSize: 12.5, lineHeight: 17 }}>
+            {tagLine(b())}
+          </Text>
+        </If>
       </View>
       <If when={!props.coverLeft}>{thumb()}</If>
     </View>
