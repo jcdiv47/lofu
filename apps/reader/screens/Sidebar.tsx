@@ -1,9 +1,10 @@
 import type { TouchProps, ViewStyle } from "nsh";
-import { cleanup, effect, PanResponder, Scroll, signal, Text, View } from "nsh";
+import { cleanup, effect, PanResponder, reduceMotion, Scroll, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { focusRing, Icon, type IconName, SyncStatus, syncStatus } from "../components/ui";
 import { newCollectionPrompt, showSourceMenu } from "../lib/actions";
 import { fonts, glyphColors, look } from "../lib/look";
+import { css, curve, motion } from "../lib/motion";
 import {
   isCollapsed,
   prefs,
@@ -131,7 +132,10 @@ export function Sources(props: { selected: () => Source | null; onSelect: (s: So
   };
 
   /**
-   * Clicking a section's name folds it away, as Raindrop's sidebar does. A
+   * Clicking a section's name folds it away, as Raindrop's sidebar does: a
+   * chevron after the name points down while it's open and turns to point
+   * at the name when folded. Only the name and its chevron take the hover,
+   * so the heading reads as a label with a control, not as one more row. A
    * section that things can be added to has a + at the end of its heading.
    */
   const heading = (
@@ -139,7 +143,8 @@ export function Sources(props: { selected: () => Source | null; onSelect: (s: So
     label: Live<string>,
     add?: { label: string; testID: string; run: () => void },
   ) => (
-    <View class="mx-2 flex-row items-center" style={{ paddingTop: 10, height: 30 }}>
+    // Room above parts it from the section before; its rows follow close under it.
+    <View class="mx-2 flex-row items-center justify-between" style={{ marginTop: 10, height: 26 }}>
       {/* A disclosure: screen readers hear whether it's open (`Button` has no `expanded`). */}
       <View
         role="button"
@@ -148,12 +153,25 @@ export function Sources(props: { selected: () => Source | null; onSelect: (s: So
         testID={`section-${section}`}
         onPress={() => toggleSection(section)}
         // Its text in the icons' lane, as the design lines headings up with the rows' icons.
-        class={`flex-1 flex-row items-center self-stretch rounded-md hover:bg-ink/5 active:bg-ink/9 ${focusRing}`}
-        style={{ paddingLeft: 6 }}
+        class={`h-6 min-w-0 shrink flex-row items-center rounded-md hover:bg-ink/5 active:bg-ink/9 ${focusRing}`}
+        style={{ paddingLeft: 6, paddingRight: 4, gap: 3 }}
       >
-        <Text class="flex-1 text-ink-faint" style={{ fontSize: 11, fontWeight: "600" }}>
+        <Text
+          class="shrink truncate text-ink-faint"
+          style={{ fontSize: 11, fontWeight: "600", letterSpacing: 0.2 }}
+        >
           {read(label)}
         </Text>
+        <View
+          style={{
+            transform: `rotate(${isCollapsed(section) ? 0 : 90}deg)`,
+            transitionProperty: "transform",
+            transitionDuration: reduceMotion() ? 0 : motion.fast,
+            transitionTimingFunction: css(curve.out) as `cubic-bezier(${string})`,
+          }}
+        >
+          <Icon name="chevron" size={10} class="tint-ink-faint" />
+        </View>
       </View>
       {add ? (
         <Button
