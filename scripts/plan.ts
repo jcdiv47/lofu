@@ -73,6 +73,15 @@ export function plan(changed: string[], all = false): Step[] {
         screens: "apps/extension/e2e/screens/",
       },
     );
+  if (touches("apps/apple/"))
+    steps.push(
+      { name: "apple vet", run: ["go", "-C", "apps/apple", "vet", "./..."] },
+      {
+        name: "apple test",
+        run: ["go", "-C", "apps/apple", "test", "./..."],
+        screens: "apps/apple/e2e/screens/ (from driving the apps; see apps/apple/README.md)",
+      },
+    );
   if (touches("apps/reader/", ...sharedFilesUsedBy("apps/reader")))
     steps.push({
       name: "reader",

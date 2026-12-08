@@ -39,6 +39,7 @@
 | --- | --- |
 | [`apps/server`](apps/server) | Bun + Hono API, SQLite storage, durable job queue, extraction workers, search indexer |
 | [`apps/reader`](apps/reader/README.md) | Cross-platform [Native Shell](https://nsh.dev) app (macOS, iOS, Android, web) for library, search, reading, and highlights |
+| [`apps/apple`](apps/apple/README.md) | The iOS and macOS app in Go on [MyGo](https://github.com/egoist/mygo) native UI: library, search, reading, and highlights |
 | [`apps/extension`](apps/extension) | WXT browser extension for Chrome, Edge, Brave, and Firefox |
 | [`crates/lofu-cli`](crates/lofu-cli) | Static Rust CLI (`lofu`) for humans and AI agents |
 | [`packages/shared`](packages/shared) | Zod schemas (API contract &rarr; OpenAPI 3.1), URL normalization, and highlight anchoring |
@@ -151,6 +152,8 @@ nsh run apps/reader                      # native desktop window (macOS)
 bun run reader:web                       # web target on http://127.0.0.1:8790
 nsh run apps/reader --target ios         # iOS Simulator (requires Xcode)
 ```
+
+A rewrite of the iOS and macOS apps in Go, on MyGo's native UI, lives in [`apps/apple`](apps/apple/README.md) (`cd apps/apple && go tool mygo dev`, or `-platform ios`); it doesn't have the share extension yet.
 
 See [`apps/reader/README.md`](apps/reader/README.md) for packaging, iOS share extension builds, and platform notes, and [`apps/reader/android/README.md`](apps/reader/android/README.md) for Android APK builds and physical-device testing.
 
