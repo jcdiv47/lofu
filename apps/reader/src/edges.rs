@@ -25,6 +25,9 @@
 //! that edge itself, and the page leaves that room out of its padding.
 //! `hard` gives the edge UIKit's hard style, for a bar whose title is a
 //! view of the page's own, which the soft style leaves text sharp under.
+//! `subtitle` (with `edge: "top"`) is the bar's subtitle, under the large
+//! title and under the title folded into the bar (`navigationItem.subtitle`,
+//! iOS 26), which nsh's pages have no prop for.
 //!
 //! The page's scroll view is the first one big enough to be the page (half
 //! the screen's height) under the screen's view, breadth first. Pages mount
@@ -33,13 +36,14 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use nsh_core::JsonValue;
 use nsh_platform_ios::{ComponentContext, Components, NativeComponent};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class, msg_send};
-use objc2_foundation::{NSPoint, NSRect};
+use objc2_foundation::{NSPoint, NSRect, NSString};
 use objc2_ui_kit::UIView;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -55,6 +59,12 @@ struct State {
     inset: bool,
     /// The effect at `edge` is UIKit's hard one (`hard`).
     hard: bool,
+    /// The bar's subtitle (`subtitle`, `edge: "top"`), and whether it's set
+    /// on the page's navigation item as it is now.
+    subtitle: Option<String>,
+    subtitle_shown: bool,
+    /// When the subtitle came or went (`keep_open`).
+    keep_open: Option<Instant>,
     /// The scroll view it was attached to.
     scroll: Option<Weak<AnyObject>>,
     /// The interaction and the view it was added to: the navigation bar
@@ -132,6 +142,115 @@ impl EdgeView {
         self.attach();
     }
 
+    fn set_subtitle(&self, subtitle: Option<String>) {
+        let mut state = self.ivars().borrow_mut();
+        if state.subtitle == subtitle {
+            return;
+        }
+        state.subtitle = subtitle;
+        state.subtitle_shown = false;
+        drop(state);
+        self.show_subtitle();
+    }
+
+    /// Puts `subtitle` on the page's navigation item, once it's in a window
+    /// (its controller is found through the responder chain).
+    fn show_subtitle(&self) {
+        let (edge, shown) = {
+            let state = self.ivars().borrow();
+            (state.edge, state.subtitle_shown)
+        };
+        if edge != Some(Edge::Top) || shown || !Self::supported() {
+            return;
+        }
+        // SAFETY: UIKit's own classes and methods, on the main thread.
+        unsafe {
+            let window: Option<Retained<AnyObject>> = msg_send![self, window];
+            if window.is_none() {
+                return;
+            }
+            let Some(controller) = controller_of(self) else {
+                return;
+            };
+            let item: Retained<AnyObject> = msg_send![&*controller, navigationItem];
+            let had: Option<Retained<AnyObject>> = msg_send![&*item, subtitle];
+            let text = self.ivars().borrow().subtitle.clone();
+            let text = text.map(|t| NSString::from_str(&t));
+            // A subtitle come or gone makes the large title taller or
+            // shorter: a page resting at its top is kept there (`keep_open`).
+            if had.is_some() != text.is_some() {
+                self.ivars().borrow_mut().keep_open = Some(Instant::now());
+            }
+            let _: () = msg_send![&*item, setSubtitle: text.as_deref()];
+        }
+        self.ivars().borrow_mut().subtitle_shown = true;
+    }
+
+    /// For a moment after the large title grew a subtitle (or lost it): a
+    /// page left resting part way into its title, which nothing touches,
+    /// has the title open again. The subtitle comes with the page, often
+    /// on the scroll view a later layout puts in (the list measured), which
+    /// takes the open title's height from before the subtitle (`adopt_behavior`).
+    fn keep_open(&self) {
+        let Some(since) = self.ivars().borrow().keep_open else {
+            return;
+        };
+        if since.elapsed() > Duration::from_millis(1200) {
+            self.ivars().borrow_mut().keep_open = None;
+            return;
+        }
+        // SAFETY: UIKit's own classes and methods, on the main thread.
+        unsafe {
+            let Some(controller) = controller_of(self) else {
+                return;
+            };
+            let Some(root) = msg_send![&*controller, viewIfLoaded] else {
+                return;
+            };
+            let root: Retained<AnyObject> = root;
+            let Some(scroll) = page_scroll_view(&root) else {
+                return;
+            };
+            let tracking: bool = msg_send![&*scroll, isTracking];
+            let decelerating: bool = msg_send![&*scroll, isDecelerating];
+            if tracking || decelerating {
+                self.ivars().borrow_mut().keep_open = None;
+                return;
+            }
+            let nav: Option<Retained<AnyObject>> = msg_send![&*controller, navigationController];
+            let Some(nav) = nav else {
+                return;
+            };
+            let bar: Retained<AnyObject> = msg_send![&*nav, navigationBar];
+            let inset: Insets = msg_send![&*scroll, adjustedContentInset];
+            let offset: NSPoint = msg_send![&*scroll, contentOffset];
+            // Not inset yet, or scrolled into the page: nothing to do.
+            if inset.top <= 0.0 || offset.y > -inset.top + 0.5 {
+                return;
+            }
+            // The bar folded while the page rests at its top (a large title's
+            // bar folded is the compact one's height, 44 to 54 points): pulled
+            // past the top, UIKit opens the title out, as under a finger, and
+            // the page then rests at the top of the inset that gives it.
+            let frame: NSRect = msg_send![&*bar, frame];
+            if frame.size.height < 64.0 {
+                let pulled = NSPoint {
+                    x: offset.x,
+                    y: -inset.top - 120.0,
+                };
+                let _: () = msg_send![&*scroll, setContentOffset: pulled];
+                let _: () = msg_send![&*bar, layoutIfNeeded];
+                let _: () = msg_send![&*root, layoutIfNeeded];
+                let open: Insets = msg_send![&*scroll, adjustedContentInset];
+                let top = NSPoint {
+                    x: offset.x,
+                    y: -open.top,
+                };
+                let _: () = msg_send![&*scroll, setContentOffset: top];
+            }
+        }
+    }
+
     fn set_edge(&self, edge: Option<Edge>) {
         if self.ivars().borrow().edge == edge {
             return;
@@ -144,6 +263,12 @@ impl EdgeView {
     /// Finds the page's scroll view and hands it to UIKit: once, and again
     /// when the page's scroll view is another (the library's layout changed).
     fn attach(&self) {
+        self.show_subtitle();
+        self.attach_scroll();
+        self.keep_open();
+    }
+
+    fn attach_scroll(&self) {
         let Some(edge) = self.ivars().borrow().edge else {
             return;
         };
@@ -470,6 +595,11 @@ impl NativeComponent for ScrollEdge {
         }
         if name == "inset" {
             self.view.set_inset(value.and_then(JsonValue::as_bool).unwrap_or(false));
+            return;
+        }
+        if name == "subtitle" {
+            let text = value.and_then(JsonValue::as_str).filter(|t| !t.is_empty());
+            self.view.set_subtitle(text.map(str::to_owned));
             return;
         }
         if name == "hard" {

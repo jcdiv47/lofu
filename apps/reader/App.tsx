@@ -775,15 +775,17 @@ function Phone(props: { onReconnect: () => void }) {
               return (
                 <NavPage
                   animation={pageAnimation}
-                  // iOS: no title in the bar; the page draws its own, large, in serif.
-                  title={platform.os === "ios" ? "" : "Library"}
-                  // iOS keeps its bar, transparent and untitled (the page draws
-                  // its large title): Settings and the menu are the system's
-                  // own glass buttons. Leaving a page whose bar is hidden would
-                  // lay out the next page's large title without its margin.
+                  title="Library"
+                  // iOS: the system's large title (in serif, `src/titles.rs`),
+                  // as every list's: scrolled, it folds into the bar between
+                  // Settings and the menu, the system's own glass buttons,
+                  // instead of sliding sharp under them. Leaving a page whose
+                  // bar is hidden would lay out the next page's large title
+                  // without its margin.
                   headerVisible={platform.os === "ios"}
+                  headerLargeTitle={platform.os === "ios"}
                   headerTransparent
-                  headerTitle={<View />}
+                  headerTitle={platform.os === "ios" ? undefined : <View />}
                   headerBackTitle="Library"
                   headerClass={headerClass}
                   ios={
