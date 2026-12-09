@@ -1288,7 +1288,7 @@ export function Library(props: {
             </If>
             <If when={platform.os === "ios"}>
               {/* It hands UIKit the new scroll view as the layout changes. */}
-              <TopEdge largeTitle hard layout={edgeLayout()} subtitle={wideCount()} />
+              <TopEdge largeTitle layout={edgeLayout()} subtitle={wideCount()} />
             </If>
           </>
         }
