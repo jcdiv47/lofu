@@ -52,7 +52,7 @@ concurrency:
 
 env:
   BUN_VERSION: 1.4.5
-  NSH_VERSION: v0.8.0
+  NSH_VERSION: v0.9.0
   APP_ID: "6840040415"
   BUNDLE_ID: dev.jcdiv47.lofu
   NSH_APP_STORE_KEY_ID: ${{ secrets.ASC_KEY_ID }}

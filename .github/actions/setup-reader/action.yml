@@ -5,7 +5,7 @@ description: >-
 
 inputs:
   nsh-version:
-    description: The nsh release to install, e.g. v0.8.0
+    description: The nsh release to install, e.g. v0.9.0
     required: true
   bun-version:
     description: The Bun version
