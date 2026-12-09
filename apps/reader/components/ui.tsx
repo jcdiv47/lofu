@@ -450,6 +450,8 @@ export function TopEdge(props: {
   inset?: boolean;
   /** iOS 26: UIKit's hard edge, for a bar whose title is a view of the page's (`ScrollEdge`'s `hard`). */
   hard?: boolean;
+  /** iOS 26: UIKit's soft edge under a large title, where it would draw the hard one (`ScrollEdge`'s `soft`). */
+  soft?: boolean;
   /** iOS 26: the bar's subtitle, under its title (`ScrollEdge`'s `subtitle`). */
   subtitle?: string;
 }) {
@@ -463,6 +465,7 @@ export function TopEdge(props: {
         layout={props.layout}
         inset={props.inset}
         hard={props.hard}
+        soft={props.soft}
         subtitle={props.subtitle}
       />
     );

@@ -25,6 +25,8 @@
 //! that edge itself, and the page leaves that room out of its padding.
 //! `hard` gives the edge UIKit's hard style, for a bar whose title is a
 //! view of the page's own, which the soft style leaves text sharp under.
+//! `soft` gives it the soft style where UIKit would pick the hard one (under
+//! a large title): the page fades out under the bar, with no line where it ends.
 //! `subtitle` (with `edge: "top"`) is the bar's subtitle, under the large
 //! title and under the title folded into the bar (`navigationItem.subtitle`,
 //! iOS 26), which nsh's pages have no prop for.
@@ -59,6 +61,8 @@ struct State {
     inset: bool,
     /// The effect at `edge` is UIKit's hard one (`hard`).
     hard: bool,
+    /// The effect at `edge` is UIKit's soft one (`soft`).
+    soft: bool,
     /// The bar's subtitle (`subtitle`, `edge: "top"`), and whether it's set
     /// on the page's navigation item as it is now.
     subtitle: Option<String>,
@@ -251,6 +255,14 @@ impl EdgeView {
         }
     }
 
+    fn set_soft(&self, soft: bool) {
+        if self.ivars().borrow().soft == soft {
+            return;
+        }
+        self.ivars().borrow_mut().soft = soft;
+        self.attach();
+    }
+
     fn set_edge(&self, edge: Option<Edge>) {
         if self.ivars().borrow().edge == edge {
             return;
@@ -298,7 +310,9 @@ impl EdgeView {
                 inset_at(&scroll, edge);
             }
             if self.ivars().borrow().hard {
-                harden(&scroll, edge);
+                style_edge(&scroll, edge, true);
+            } else if self.ivars().borrow().soft {
+                style_edge(&scroll, edge, false);
             }
             let current = self.ivars().borrow().scroll.as_ref().and_then(|s| s.load());
             if current.is_some_and(|c| Retained::as_ptr(&c) == Retained::as_ptr(&scroll)) {
@@ -504,18 +518,23 @@ unsafe fn inset_at(scroll: &AnyObject, edge: Edge) {
     }
 }
 
-/// Gives `scroll`'s effect at `edge` UIKit's hard style: the page blurs out
-/// under the whole bar behind a dividing line, as under a large title,
-/// rather than mostly around the bar's glass items (the soft style, which
-/// leaves text sharp under a title of the page's own).
-unsafe fn harden(scroll: &AnyObject, edge: Edge) {
+/// Gives `scroll`'s effect at `edge` UIKit's hard style (`hard`): the page
+/// blurs out under the whole bar behind a dividing line, as UIKit has it
+/// under a large title, rather than mostly around the bar's glass items (the
+/// soft style, which leaves text sharp under a title of the page's own).
+/// Otherwise the soft style, fading out with no line.
+unsafe fn style_edge(scroll: &AnyObject, edge: Edge, hard: bool) {
     unsafe {
         let effect: Retained<AnyObject> = match edge {
             Edge::Top => msg_send![scroll, topEdgeEffect],
             Edge::Bottom => msg_send![scroll, bottomEdgeEffect],
         };
-        let hard: Retained<AnyObject> = msg_send![class!(UIScrollEdgeEffectStyle), hardStyle];
-        let _: () = msg_send![&*effect, setStyle: &*hard];
+        let style: Retained<AnyObject> = if hard {
+            msg_send![class!(UIScrollEdgeEffectStyle), hardStyle]
+        } else {
+            msg_send![class!(UIScrollEdgeEffectStyle), softStyle]
+        };
+        let _: () = msg_send![&*effect, setStyle: &*style];
     }
 }
 
@@ -600,6 +619,10 @@ impl NativeComponent for ScrollEdge {
         if name == "subtitle" {
             let text = value.and_then(JsonValue::as_str).filter(|t| !t.is_empty());
             self.view.set_subtitle(text.map(str::to_owned));
+            return;
+        }
+        if name == "soft" {
+            self.view.set_soft(value.and_then(JsonValue::as_bool).unwrap_or(false));
             return;
         }
         if name == "hard" {

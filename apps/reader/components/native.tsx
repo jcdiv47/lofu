@@ -174,9 +174,19 @@ export const NativeSearchField = nativeComponent<
 export const nativeScrollEdges = nativeControls && platform.os === "ios" && Controls.scrollEdges();
 
 const NativeScrollEdge = nativeComponent<
-  { edge: "top" | "bottom"; layout?: string; inset?: boolean; hard?: boolean; subtitle?: string },
+  {
+    edge: "top" | "bottom";
+    layout?: string;
+    inset?: boolean;
+    hard?: boolean;
+    soft?: boolean;
+    subtitle?: string;
+  },
   Record<string, never>
->("lofu.scrollEdge", { props: ["edge", "layout", "inset", "hard", "subtitle"], events: [] });
+>("lofu.scrollEdge", {
+  props: ["edge", "layout", "inset", "hard", "soft", "subtitle"],
+  events: [],
+});
 
 /**
  * Hands the page's scroll view to UIKit for `edge`. For `top`, anywhere in
@@ -189,6 +199,8 @@ const NativeScrollEdge = nativeComponent<
  * given the safe area's at `edge`, which the page leaves out of its padding.
  * `hard`: UIKit's hard style, the page blurred under the whole bar behind a
  * line (the soft one leaves text sharp under a title view of the app's).
+ * `soft`: the soft style where UIKit picks the hard one (under a large
+ * title): the page fades out under the bar, with no line where it ends.
  * `subtitle` (`top`): the bar's subtitle, under its title, large or folded.
  * Draws nothing.
  */
@@ -197,6 +209,7 @@ export function ScrollEdge(props: {
   layout?: string;
   inset?: boolean;
   hard?: boolean;
+  soft?: boolean;
   subtitle?: string;
 }) {
   return (
@@ -205,6 +218,7 @@ export function ScrollEdge(props: {
       layout={props.layout}
       inset={props.inset}
       hard={props.hard}
+      soft={props.soft}
       subtitle={props.subtitle}
       style={{ position: "absolute", top: 0, left: 0, width: 1, height: 1, pointerEvents: "none" }}
     />

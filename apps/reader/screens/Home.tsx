@@ -454,7 +454,7 @@ export function Home(props: {
       </Scroll>
 
       {/* iOS: hands UIKit the scroll view, which folds the large title into the bar. */}
-      <TopEdge largeTitle={props.systemBar} layout={props.systemBar ? "home" : undefined} />
+      <TopEdge largeTitle={props.systemBar} soft layout={props.systemBar ? "home" : undefined} />
 
       {/* Round glass buttons over the scroll edge, where there is no system bar to hold them. */}
       <If when={!props.systemBar && !searching()}>
