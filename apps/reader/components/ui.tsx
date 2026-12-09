@@ -450,12 +450,25 @@ export function TopEdge(props: {
   inset?: boolean;
   /** iOS 26: UIKit's hard edge, for a bar whose title is a view of the page's (`ScrollEdge`'s `hard`). */
   hard?: boolean;
+  /** iOS 26: UIKit's soft edge under a large title, where it would draw the hard one (`ScrollEdge`'s `soft`). */
+  soft?: boolean;
+  /** iOS 26: the bar's subtitle, under its title (`ScrollEdge`'s `subtitle`). */
+  subtitle?: string;
 }) {
   // A transparent header leaves the page's inset at the status bar: add the
   // bar's own height (54 points on iOS 26) and room for the fade.
   // iOS 26: the system's own edge, under the navigation bar.
   if (nativeScrollEdges)
-    return <ScrollEdge edge="top" layout={props.layout} inset={props.inset} hard={props.hard} />;
+    return (
+      <ScrollEdge
+        edge="top"
+        layout={props.layout}
+        inset={props.inset}
+        hard={props.hard}
+        soft={props.soft}
+        subtitle={props.subtitle}
+      />
+    );
   const insets = safeAreaInsets();
   return (
     <View

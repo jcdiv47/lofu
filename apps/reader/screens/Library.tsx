@@ -735,6 +735,36 @@ export function Library(props: {
     if (kb > 0) return kb + 10;
     return footBottom(insets().bottom);
   };
+  /**
+   * Phones: scrolled down into the list, the search field gives way to a
+   * round search button (iOS 26's bars minimize so), leaving the list the
+   * width between it and +; scrolled back up, or at the top, it opens out
+   * again. Never while it has the keyboard or a query.
+   */
+  const footMini = signal(false);
+  /** The search button was pressed: the field comes back with the keyboard. */
+  const footFocus = signal(false);
+  let lastY = 0;
+  const onPhoneScroll = (e: {
+    offset: { y: number };
+    size: { height: number };
+    contentSize: { height: number };
+  }) => {
+    const y = e.offset.y;
+    const dy = y - lastY;
+    // Past the end's bounce, the offset turns back without the finger: not a scroll up.
+    const pastEnd = y + e.size.height > e.contentSize.height;
+    if (Math.abs(dy) < 6 && y > 0) return;
+    lastY = y;
+    if (box.focused() || query()) return;
+    // At the top (under the large title, the offset is below 0), always open.
+    if (y <= 40) footMini.set(false);
+    else if (dy > 0) footMini.set(true);
+    else if (!pastEnd) footMini.set(false);
+  };
+  effect(() => {
+    if (box.focused() || query()) untracked(() => footMini.set(false));
+  });
   const phoneSearch = () => (
     <View
       class="absolute right-0 left-0 flex-row items-center gap-3"
@@ -752,17 +782,44 @@ export function Library(props: {
           edgeLayout();
           return <ScrollEdge edge="bottom" />;
         })}
-      <View class="flex-1">
-        <SearchField
-          value={query}
-          onChange={(v) => box.onChange(v)}
-          onSubmit={() => box.commit()}
-          onFocus={() => box.onFocus()}
-          onBlur={() => box.onBlur()}
-          placeholder={props.source.kind === "trash" ? "Search the Trash" : "Search"}
-          height={SEARCH_H}
-        />
-      </View>
+      <If
+        when={!footMini()}
+        else={
+          <>
+            <RoundGlassButton
+              name="search"
+              label={props.source.kind === "trash" ? "Search the Trash" : "Search"}
+              testID="search-mini"
+              diameter={SEARCH_H}
+              size={20}
+              color={look().ink}
+              onPress={() =>
+                batch(() => {
+                  footFocus.set(true);
+                  footMini.set(false);
+                })
+              }
+            />
+            <View class="flex-1" style={{ pointerEvents: "none" }} />
+          </>
+        }
+      >
+        <View class="flex-1">
+          <SearchField
+            value={query}
+            onChange={(v) => box.onChange(v)}
+            onSubmit={() => box.commit()}
+            onFocus={() => {
+              footFocus.set(false);
+              box.onFocus();
+            }}
+            onBlur={() => box.onBlur()}
+            placeholder={props.source.kind === "trash" ? "Search the Trash" : "Search"}
+            height={SEARCH_H}
+            autoFocus={untracked(footFocus)}
+          />
+        </View>
+      </If>
       {/* Nothing is added to the Trash: its bar is the search alone. */}
       <If when={props.onAdd && props.source.kind !== "trash"}>
         <RoundGlassButton
@@ -897,7 +954,8 @@ export function Library(props: {
           style={{ fontSize: 13, fontVariant: ["tabular-nums"] }}
           testID="filter-count"
         >
-          {searching()
+          {/* iOS 26: the bar's subtitle says it (`wideCount`). */}
+          {searching() || nativeScrollEdges
             ? ""
             : `${items().length.toLocaleString()} of ${countFor(props.source).toLocaleString()}`}
         </Text>
@@ -934,8 +992,15 @@ export function Library(props: {
    * meanwhile), what was found, or that the device searched on its own.
    */
   const searchStatus = () => (
-    // Not over the empty list's own "Searching…".
-    <If when={searching() && !(pending() && !items().length)}>
+    // Not over the empty list's own "Searching…". iOS 26: the bar's
+    // subtitle says how it's going; only the device's own search is told here.
+    <If
+      when={
+        searching() &&
+        !(pending() && !items().length) &&
+        (!nativeScrollEdges || (onDevice() && !pending()))
+      }
+    >
       <View
         class="flex-row items-center gap-1.5 pt-1 pb-2"
         style={view() === "cards" ? undefined : gridSides()}
@@ -1036,6 +1101,7 @@ export function Library(props: {
             keyboardShouldPersistTaps="handled"
             each={items()}
             keyExtractor={(i) => i.b.id}
+            onScroll={onPhoneScroll}
             estimatedItemSize={headlines ? 48 : 110}
             contentStyle={{
               paddingTop: 4,
@@ -1112,6 +1178,7 @@ export function Library(props: {
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
             onScroll={(e) => {
+              onPhoneScroll(e);
               if (!plain || e.offset.y + e.size.height * 3 < e.contentSize.height) return;
               if (shown() < items().length) shown.set(shown() + MOODBOARD_BATCH);
               else void loadMore();
@@ -1165,6 +1232,7 @@ export function Library(props: {
             each={items()}
             keyExtractor={(i) => i.b.id}
             numColumns={phoneCardColumns()}
+            onScroll={onPhoneScroll}
             estimatedItemSize={
               (show("cover") ? phoneCover() : 0) + cardBody(show) * textScale() + PHONE_GAP
             }
@@ -1220,7 +1288,7 @@ export function Library(props: {
             </If>
             <If when={platform.os === "ios"}>
               {/* It hands UIKit the new scroll view as the layout changes. */}
-              <TopEdge largeTitle layout={edgeLayout()} />
+              <TopEdge largeTitle soft layout={edgeLayout()} subtitle={wideCount()} />
             </If>
           </>
         }

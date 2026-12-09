@@ -316,10 +316,17 @@ export function Home(props: {
         keyboardDismissMode="on-drag"
         // A tap on a result opens it at once, instead of only hiding the keyboard.
         keyboardShouldPersistTaps="handled"
-        contentStyle={{ paddingTop: top() + BAR + 4, paddingBottom: bottom() + 96 }}
+        // iOS: UIKit insets the page under the bar and its large title (`TopEdge`).
+        contentStyle={{
+          paddingTop: props.systemBar ? 4 : top() + BAR + 4,
+          paddingBottom: bottom() + 96,
+        }}
       >
-        {/* Searching, the results take the title's place, as the design has it. */}
-        <If when={!searching()}>
+        {/*
+          Elsewhere the page draws its title (iOS: the bar's large title).
+          Searching, the results take the title's place, as the design has it.
+        */}
+        <If when={!props.systemBar && !searching()}>
           <View class="px-4 pb-3" style={{ paddingTop: 6 }}>
             <Text
               class="text-ink"
@@ -446,7 +453,8 @@ export function Home(props: {
         </If>
       </Scroll>
 
-      <TopEdge />
+      {/* iOS: hands UIKit the scroll view, which folds the large title into the bar. */}
+      <TopEdge largeTitle={props.systemBar} soft layout={props.systemBar ? "home" : undefined} />
 
       {/* Round glass buttons over the scroll edge, where there is no system bar to hold them. */}
       <If when={!props.systemBar && !searching()}>
