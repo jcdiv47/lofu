@@ -631,6 +631,7 @@ test("phone: the list's filter narrows it, the view changes, and a search keeps 
   await app.press("id:filter-button");
   await app.press("id:filter-favorite");
   await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:filter-favorite"));
   await app.waitUntil(() => !app.shows("text:Article a"));
   expect(app.shows("text:Article bb")).toBe(true);
   expect(app.shows("id:filter-chip-favorite")).toBe(true);
@@ -652,6 +653,8 @@ test("phone: the list's filter narrows it, the view changes, and a search keeps 
   await app.press("id:filter-button");
   await app.press("id:filter-favorite");
   await app.keyboard.press("escape");
+  // The menu is gone before the chip under it is pressed.
+  await app.waitUntil(() => !app.shows("id:filter-favorite"));
   await app.waitUntil(() => searches.includes("article favorite:true"));
   await app.waitUntil(() => !app.shows("id:card-a"));
   expect(app.shows("id:card-bb")).toBe(true);
