@@ -405,8 +405,11 @@ interface Placed {
 const ARTICLE = "Article";
 
 /**
- * The article in a read-only RichEditor (it still selects and copies).
- * Highlights are inline decorations placed by their text quote; selecting
+ * The article in a read-only RichEditor (it still selects and copies), not
+ * a TextView: TextView selects each block on its own (no passage across
+ * paragraphs) and has no decorations or document positions to put
+ * highlights at. Highlights are inline decorations placed by their text
+ * quote; selecting
  * text offers "Highlight", and a caret inside a highlight offers "Remove".
  */
 export function Reader(props: {
