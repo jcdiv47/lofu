@@ -14,7 +14,13 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
-/** Only the Android integration; all application UI and sync live in App.tsx. */
+/**
+ * Only the Android integration; all application UI and sync live in App.tsx.
+ * It sits in nsh's package because the standalone limits and the packaged
+ * bundle's loader are package-private (nsh 0.5.0). The app loads its TSX
+ * bundle with Rust modules, not a Rust-root app: this build doesn't export
+ * Native.runRust. Recheck this and `bun run reader:android:test` on every nsh upgrade.
+ */
 public final class LofuActivity extends Activity {
     private NshView view;
     private final java.util.concurrent.ExecutorService io = Executors.newSingleThreadExecutor();

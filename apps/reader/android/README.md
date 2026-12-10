@@ -23,7 +23,7 @@ On this Mac the SDK is `/opt/homebrew/share/android-commandlinetools` and JDK 17
 
 The result is a debug-key-signed APK, suitable for sideloading, not a Play Store release. To sign with your own key, set `LOFU_ANDROID_KEYSTORE`, `LOFU_ANDROID_KEY_ALIAS`, and `LOFU_ANDROID_KEYSTORE_PASSWORD`. Preserve that key for updates. `adb install -r` preserves the app's data; if Android reports a signature mismatch, **do not uninstall** a user's existing app to work around it.
 
-`package.ts` first asks `nsh package` to build the ordinary reader and its Rust modules. It merges only `LofuActivity` into the runtime's DEX, adds the app manifest/icon, aligns the native libraries to 16 KB, signs, and verifies the APK. The Java API declarations are compile-only stubs, never packaged. The activity lives in `com.longbridge.nsh` because the standalone limits and packaged-bundle loader are package-private in nsh 0.5.0. Recheck this integration and the device test when upgrading nsh. The app loads its **TSX bundle with Rust modules**, not a Rust-root app (`Native.runRust` is not exported by this build).
+Recheck the Java integration (`LofuActivity.java`) and the device test when upgrading nsh.
 
 ## Connect
 
@@ -57,10 +57,4 @@ ANDROID_SERIAL=<serial> bun run reader:android:test
 
 It checks cold-launch sharing through setup and cancellation, authenticated connection, the Library and list ••• menus (sort, views, Android back closing them), article rendering with no keyboard raised by a press, a server-side favorite change, Android's outgoing chooser, Keystore persistence across a killed process, local search fallback, incoming share/save, and cached library/article reading after removing the network tunnel. The database/server and tunnel are cleaned up afterward. Screenshots are written to `apps/reader/android/screens/` (ignored by git); inspect them, because layout regressions do not necessarily fail assertions.
 
-Validated on a USB-connected Nothing A065/Pong (Phone (2)), Android 16. Full-text online search needs Meilisearch; this isolated test exercises the local fallback. This is a sideloadable development build, not a store release. Checked by hand on that phone too: long-press highlighting and removing a highlight, every view (the moodboard's columns are drawn without nested lists on Android: nsh 0.5.0's `viewport="parent"` lists left tiles or a whole column out), swipe actions, Move to, edit, Trash and Put back, adding a bookmark, a new collection, the in-app and external browser, and the list menu in landscape. Offline image rendering, background sync, and Android devices/versions other than this phone still need broader manual coverage.
-
-`LofuActivity` keeps the keyboard down for the read-only article: nsh focuses a hidden input at the caret on every press (as on iOS, where `Keyboard.keepAway` handles it). Android's own selection bar (Copy, Select all) floats above a selection, so the app's **Highlight** bubble goes below it. A list's View, Sort by and Filter are in its ••• menu, as on iOS; there's no row of buttons over the list.
-
-No `backdropFilter` blur on Android (`lib/look.ts` `backdropBlur`): nsh 0.5.0 draws it from a bitmap of the page, uploaded again every frame anything under it moves. With it, going between the Library page and All bookmarks (901 bookmarks) ran at a 69 ms median frame (`adb shell dumpsys gfxinfo app.lofu.reader`, five round trips); without it, 12 ms, 0 slow bitmap uploads. The glass and the scroll edges use a more opaque paper there instead.
-
-The shared-reader checks are `bun run reader:test` and `apps/reader/e2e/web.ts`. The latter accepts `READER_PROFILE` to use a fresh Chrome test profile rather than stale credentials from an earlier run. In this change's isolated web run, existing highlight rendering passed but mouse-drag creation of a new highlight did not show its bubble (the follow-on highlight assertions consequently failed); this is not covered by the Android smoke test.
+Validated on a Nothing Phone (2), Android 16. Not yet covered: offline image rendering, background sync, and other devices and Android versions.

@@ -63,4 +63,4 @@ raindrop bookmark export --format csv | lofu import raindrop -   # idempotent; p
 
 ## Setup
 
-Configuration comes from `LOFU_URL` / `LOFU_TOKEN` or `~/.config/lofu/config.json`, written by `lofu login --url <server> --token <token>`. If you get exit code 5 or 4, tell the user; don't guess a different server.
+Configuration comes from `LOFU_URL` / `LOFU_TOKEN` or `~/.config/lofu/config.json`, written by `lofu login --url <server> --token <token>`. `lofu health` checks that the server answers and whether search is up. If you get exit code 5 or 4, tell the user; don't guess a different server.
