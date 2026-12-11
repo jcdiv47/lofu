@@ -173,6 +173,8 @@ mod mac {
         static SERIAL: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
         /// Where each `mark` was last reported (`right`, `left`).
         static MARKS: RefCell<HashMap<String, (f64, f64)>> = RefCell::new(HashMap::new());
+        /// Items set before the app's window was on screen, for `retry`.
+        static PENDING: RefCell<Option<Vec<Item>>> = const { RefCell::new(None) };
     }
 
     define_class!(
@@ -490,7 +492,8 @@ mod mac {
     }
 
     /// The app's window: the one the toolbar is on while it's shown, else
-    /// the main one, else the key one, else the first on screen.
+    /// the main one, else the key one, else the first on screen; none
+    /// before it's on screen.
     unsafe fn window() -> Option<Retained<AnyObject>> {
         unsafe {
             let host = HOST.with(|h| h.borrow().clone()).filter(|w| {
@@ -511,14 +514,14 @@ mod mac {
                 return key;
             }
             // Started in the background (no main or key window yet), the
-            // app's window is the first one on screen: AppKit lists hidden
-            // helper windows too.
+            // app's window is the first one on screen. Not the first one
+            // listed: AppKit lists a hidden window of nsh's too, and a
+            // toolbar put on it before the app's window shows never appears.
             let windows: Retained<NSArray<AnyObject>> = msg_send![&*app, windows];
-            let visible = windows.iter().find(|w| {
+            windows.iter().find(|w| {
                 let shown: bool = msg_send![&**w, isVisible];
                 shown
-            });
-            visible.or_else(|| windows.iter().next())
+            })
         }
     }
 
@@ -906,9 +909,33 @@ mod mac {
         });
     }
 
+    /// Applies the items set before the window was on screen, once it is.
+    fn retry() {
+        let Ok(later) = dispatch2::DispatchTime::try_from(std::time::Duration::from_millis(50))
+        else {
+            return;
+        };
+        let _ = dispatch2::DispatchQueue::main().after(later, || {
+            if let Some(items) = PENDING.with(|p| p.borrow_mut().take()) {
+                // SAFETY: on the main thread.
+                unsafe { apply(items) };
+            }
+        });
+    }
+
     unsafe fn apply(items: Vec<Item>) {
         unsafe {
-            let Some(window) = window() else { return };
+            let Some(window) = window() else {
+                // Launched in the background, the app sets its items before
+                // its window is on screen: they wait for it. Only the newest
+                // wait, with one retry in flight.
+                let waiting = PENDING.with(|p| p.borrow_mut().replace(items).is_some());
+                if !waiting {
+                    retry();
+                }
+                return;
+            };
+            PENDING.with(|p| p.borrow_mut().take());
             HOST.with(|h| *h.borrow_mut() = Some(window.clone()));
             let before: Vec<String> =
                 ITEMS.with(|i| i.borrow().iter().map(Item::identifier).collect());
