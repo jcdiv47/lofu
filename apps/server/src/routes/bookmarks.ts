@@ -8,6 +8,7 @@ import {
   BookmarkWithContent,
   CreateBookmark,
   CreateHighlight,
+  type ErrorCode,
   GetBookmarkQuery,
   Highlight,
   HighlightList,
@@ -288,27 +289,17 @@ export function bookmarkRoutes(app: OpenAPIHono, ctx: AppContext) {
     const blob = bookmarks.contentBlob(id, format);
     if (!blob) {
       // The bookmark is there; its content isn't (yet, or ever): say which.
+      const none = (status: 404 | 409 | 422, code: ErrorCode, error: string) =>
+        c.json({ error, code }, status);
       switch (b.contentStatus) {
         case "pending":
-          return c.json(
-            { error: "content is still being extracted", code: "CONTENT_PENDING" },
-            409,
-          );
+          return none(409, "CONTENT_PENDING", "content is still being extracted");
         case "failed":
-          return c.json(
-            { error: b.contentError ?? "content extraction failed", code: "CONTENT_FAILED" },
-            422,
-          );
+          return none(422, "CONTENT_FAILED", b.contentError ?? "content extraction failed");
         case "skipped":
-          return c.json(
-            {
-              error: "content extraction was skipped for this bookmark",
-              code: "CONTENT_SKIPPED",
-            },
-            422,
-          );
+          return none(422, "CONTENT_SKIPPED", "content extraction was skipped for this bookmark");
         default:
-          return c.json({ error: "content not available", code: "CONTENT_NOT_FOUND" }, 404);
+          return none(404, "CONTENT_NOT_FOUND", "content not available");
       }
     }
     const slicing = offset !== undefined || maxChars !== undefined;

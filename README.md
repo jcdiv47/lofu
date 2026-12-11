@@ -16,7 +16,6 @@
     <a href="#clients">Clients</a> &middot;
     <a href="#importing-from-raindropio">Migration</a> &middot;
     <a href="#api">API</a> &middot;
-    <a href="#architecture-and-benchmarks">Architecture</a> &middot;
     <a href="#development">Development</a>
   </p>
 </div>
@@ -88,21 +87,11 @@ docker/prod.sh exec server bun src/admin.ts token create phone
 docker/prod.sh status                            # shows deployed commit & https://lofu.<tailnet>.ts.net
 ```
 
-How [`docker/prod.sh`](docker/prod.sh) keeps deployments safe:
-
-- **Pre-pull gate**: `deploy` pulls the target image before modifying anything, refusing commits CI hasn't built or whose tests failed.
-- **Health verification & rollback**: It snapshots the database, starts the release, waits for every container to report healthy, and verifies `/health` matches the deployed commit. If anything fails, `docker/prod.sh rollback` restores the previous release. Because migrations are forward-only and older builds refuse a newer schema, rollback also restores the pre-deploy SQLite snapshot (preserving the newer database under `backups/failed-*`) and rebuilds the search index.
-- **Single-writer guard**: Two stacks must never share a data directory. Both `prod.sh` and `docker/compose.sh` refuse to start if another Compose project already mounts the same directory.
-- **Compose passthrough**: Any unrecognized arguments pass straight to `docker compose` (for example, `docker/prod.sh logs -f server`).
+`deploy` refuses commits CI hasn't built or whose tests failed, snapshots the database, and checks that every container is healthy and `/health` reports the commit; `docker/prod.sh rollback` restores the previous release and its database snapshot. Two stacks must never share a data directory (both `prod.sh` and `docker/compose.sh` refuse to). Other arguments go to `docker compose` (`docker/prod.sh logs -f server`).
 
 ### Tailscale Networking
 
-lofu joins your tailnet as its own node through a Tailscale sidecar ([`docker/compose.tailscale.yaml`](docker/compose.tailscale.yaml), inspired by [ScaleTail](https://github.com/tailscale-dev/ScaleTail)):
-
-- Serves `https://<TS_HOSTNAME>.<tailnet>.ts.net` with a valid TLS certificate (required by iOS App Transport Security).
-- Tailscale Funnel is disabled so the server is never exposed to the public internet.
-- The server shares the sidecar's network namespace and listens on its loopback — Tailscale HTTPS is the only ingress, and nothing is published on the host except Meilisearch on `127.0.0.1:7701` for debugging.
-- `TS_AUTHKEY` is used only once; node identity persists in `<LOFU_DATA>/tailscale`.
+lofu joins your tailnet as its own node through a Tailscale sidecar ([`docker/compose.tailscale.yaml`](docker/compose.tailscale.yaml)) and serves `https://<TS_HOSTNAME>.<tailnet>.ts.net` with a valid certificate (iOS requires one). Funnel is off, and Tailscale HTTPS is the only way in. `TS_AUTHKEY` is used once; the node's identity stays in `<LOFU_DATA>/tailscale`.
 
 To serve from the host's own Tailscale daemon instead, leave `TS_HOSTNAME` empty in `.env` and run:
 
@@ -208,78 +197,20 @@ raindrop bookmark export --format csv | lofu import raindrop -
 lofu import raindrop export.csv
 ```
 
-The import is idempotent and safe to re-run:
-
-- Folders map to collections; tags, notes, excerpts, highlights, favorites, and original save timestamps are preserved.
-- Duplicates within the export are merged via normalized URL comparison.
-- Raindrop's `rdl.ink` screenshot covers are dropped in favor of each page's own image; placeholder titles (raw URLs, filenames, `"Webpage: …"`) are discarded so extracted titles win; unfetchable schemes (e.g., `chrome-extension://`) are skipped and reported.
-- Background fetching runs at **bulk priority** in randomized order, throttled per host by `LOFU_FETCH_HOST_INTERVAL_MS` (default `1000` ms), so newly saved bookmarks stay responsive and bulk imports don't trip host rate limits.
+The import is idempotent: folders become collections, and tags, notes, highlights, favorites and save dates are kept. Pages are fetched in the background at bulk priority, throttled per host by `LOFU_FETCH_HOST_INTERVAL_MS`.
 
 ## API
 
-The full OpenAPI 3.1 specification is served live at `/openapi.json`, generated directly from the Zod schemas in [`packages/shared`](packages/shared); every operation has an `operationId` and tags. Request bodies support `Content-Encoding: gzip` (up to 32 MiB decoded). Errors are `{ error, code, details? }`, with a stable `code` (`INVALID_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `SEQ_CONFLICT`, `PAYLOAD_TOO_LARGE`, `SEARCH_UNAVAILABLE`, `INTERNAL_ERROR`; for `/content`, `CONTENT_PENDING`, `CONTENT_FAILED`, `CONTENT_SKIPPED`, `CONTENT_NOT_FOUND`). Every list comes as `{ items, … }`.
-
-| Method & Path | Description |
-| --- | --- |
-| `POST /v1/bookmarks` | Save a bookmark (idempotent on normalized URL). Pass `html` to skip server fetching; otherwise short links (`t.co`, `t.cn`, `xhslink.com`, `b23.tv`, `bit.ly`, …) and wrappers (`weibo.cn/sinaurl?u=`, `link.zhihu.com/?target=`) are unwrapped automatically. `?wait=true` (10 s) or `?waitMs=` (≤ 15000) answers once the page is read. Saving one in the Trash again restores it. |
-| `GET /v1/bookmarks` | List bookmarks with keyset pagination (`collectionId` + `includeSubcollections`, `tags`, `trashed=false\|true\|all` (default `false`: the Trash left out), `favorite`, `type`, `contentStatus`, `ids`, `domain`, `hasNote`, `hasHighlights`, `untagged`, `createdAfter`/`createdBefore`; `sort=newest\|oldest\|updated\|manual`). |
-| `GET /v1/bookmarks/lookup?url=`, `POST /v1/bookmarks/lookup` | Look up a bookmark by any normalized (or wrapped) variant of a URL; the POST takes up to 200 `urls` at once. Bookmarks in the Trash are found only with `includeTrashed`. |
-| `POST /v1/bookmarks/batch` | One `patch` for up to 200 bookmarks, or `delete: true`, in one transaction. |
-| `GET \| PATCH \| DELETE /v1/bookmarks/{id}` | Read, update, or permanently delete a bookmark. With `?content=markdown`, also returns measured article `images` (`src`, `width`, `height`, `proxy`); `include=media,highlights,none` picks the extras, `contentOffset`/`contentMaxChars` slice the content (with `headings` for Markdown). PATCH takes `addTags`/`removeTags`, and `expectedSeq` (or `If-Match`) for optimistic concurrency. |
-| `POST /v1/bookmarks/{id}/refetch` | Re-queue page extraction; an optional `{ html }` body supplies the page, `wait`/`waitMs` wait for it. Title, excerpt and cover change only if the page is read. |
-| `GET /v1/bookmarks/{id}/content` | Fetch extracted content (`?format=markdown\|html\|text`, Markdown by default), serving stored zstd bytes directly when accepted. Has an `ETag` (`If-None-Match` → 304); `offset`/`maxChars` slice it. Without content: 409 `CONTENT_PENDING` while it's being read, 422 `CONTENT_FAILED` or `CONTENT_SKIPPED`, 404 `CONTENT_NOT_FOUND` (404 `NOT_FOUND`: no such bookmark). |
-| `GET /v1/search` | Full-text search via Meilisearch hydrated from SQLite; queries of conditions only, or every query without Meilisearch, are answered from SQLite (`engine`). `maxSnippets` (≤ 5) excerpts from the text, note, highlights, description or title. Takes the list's filters, `trashed` included (the Trash left out by default). |
-| `GET /v1/sync?since=<cursor>` | Incremental delta sync of all changes and deletion tombstones since `<cursor>`. `generation` changes when a backup is restored (sync again from 0). |
-| `GET /v1/tags`, `POST /v1/tags/rename`, `DELETE /v1/tags/{name}` | List tags (`{ items }`; the Trash's only with `includeTrashed`), rename/merge tags (`{from, to}`), or remove a tag across all bookmarks. |
-| `/v1/collections` | Manage collections (deleting a collection moves its bookmarks to Unsorted); each comes with its `bookmarkCount`; the list is `{ items }`. |
-| `/v1/bookmarks/{id}/highlights`, `/v1/highlights`, `/v1/highlights/{id}` | Create (idempotent on a client `id`), list (per bookmark as `{ items }`, or across the library with filters, `trashed` among them), update, and delete highlights. |
-| `GET /v1/stats`, `GET /v1/capabilities` | Library counts; what the server (search, browser, PDF) and the calling token can do. |
-| `POST /v1/import/raindrop` | Import a Raindrop.io CSV body and return an import report. |
-| `GET /img/<signature>?u=<url>` | Signed image proxy for covers and article images (no bearer token required; only server-issued URLs are signed). |
-
-> **Notes on API fields:**
-> - `trashed` is the **Trash**. Lists, search, lookups, highlights and tags leave it out unless asked (`trashed=true|all`, `includeTrashed`); `/v1/sync` sends everything. Deleting a bookmark already in the Trash removes it permanently.
-> - Tokens have scopes: `read` (GETs and URL lookups), `write` (changes), `delete` (DELETEs and batch deletes), `admin` (settings and imports); a missing one is a 403 `FORBIDDEN`. Tokens made before scopes existed have all four.
-> - `coverProxy` is a computed server-relative proxy path (or `null` without an HTTP(S) cover) for cover images hosted on domains that reject hotlinks (such as WeChat and CSDN).
-> - If a short link is dead or lands on a login wall or site homepage, lofu saves the original URL rather than overwriting it with the dead target.
-
-## Architecture and Benchmarks
-
-All performance numbers below were measured on the dev box (32 cores, loopback) running the real stack.
-
-### Core Design Decisions
-
-| Area | Decision | Measured Impact & Rationale |
-| --- | --- | --- |
-| **Runtime** | Bun, preferring built-ins (`bun:sqlite`, zstd, workers, `fetch`) | Fewer dependencies and native-speed primitives. |
-| **Storage** | SQLite in WAL mode, 64 MiB page cache, 256 MiB mmap, prepared statements only | API list/sync: **~15–18k req/s, p50 ≈ 2 ms** at 32 concurrent requests. |
-| **Change feed** | Single global `seq` counter allocated in memory on every write | Feeds both client delta sync (`/v1/sync`) and the search indexer; gap-free with a single main-thread writer and zero counter-row contention. |
-| **Search** | Meilisearch returns **IDs only**; SQLite hydrates records and snippets are cut locally | Letting Meilisearch crop/highlight bodies cut throughput from **~35k to ~620 req/s**. Local snippets deliver **~4k req/s** (p50 7.7 ms), or **~13k req/s** with `snippets=false`. |
-| **Content storage** | Article HTML, Markdown, and text stored zstd-compressed in a separate table | 866 MB of fetched HTML across 897 bookmarks compressed to **16 MB**. Lists never page in large blobs, and `/content` streams stored zstd bytes at zero CPU cost. |
-| **Job queue** | Durable SQLite queue, up to 64 jobs in flight; interactive saves preempt randomized bulk jobs | Importing 1,161 Raindrop rows takes **31 ms** without starving interactive saves or other hosts. |
-| **Indexing** | Incremental, batched, driven by `seq`; cursor advances only after Meilisearch confirms | Bursts collapse into a few batches; a Meilisearch outage simply catches up upon recovery. |
-| **CLI** | Rust (`clap` + `ureq`), 2.6 MB static binary | `lofu ls`: **0.7 ms** round trip; `--help`: **0.3 ms** (vs. ~2 ms startup and ~86 MB for a compiled Bun binary). |
-| **Auth** | 256-bit bearer tokens, SHA-256 hashed, verified once and cached in memory | Avoids per-request KDF overhead; revocation takes effect within 60 s. |
-
-### Content Extraction & Media Pipeline
-
-- **Worker-thread extraction**: Defuddle + linkedom run on a worker-thread pool that replaces timed-out workers. Defuddle costs ~450 ms CPU per large page (pre-stripping scripts/styles saved almost nothing), so worker parallelism keeps the API event loop responsive.
-- **Fetching**: Attempts HTTP/2 first for HTTPS with remembered per-host HTTP/1.1 fallback (some hosts such as `paulgraham.com` return 500 on HTTP/1.1), global + per-host concurrency limits, and CJK charset detection (GBK, Big5, Shift_JIS).
-- **Hard pages & bot walls**: Unreadable responses are detected rather than stored as junk. 401/403 bot walls and JS-only shells fall back to headless Chromium over raw CDP (blocking images, fonts, and media and polling until challenges clear). HTTP 200 captcha/challenge pages are detected, WeChat rate-limit captchas back off that host, PDFs are extracted via Poppler, and arXiv papers pull titles/abstracts from their abstract pages. On a real 897-link Raindrop library, honest failures dropped from **195 to 126** while extracted pages rose to **736** (Weibo, Notion, Feishu, and Google Docs now extract cleanly; Cloudflare Turnstile and Zhihu/Xiaohongshu login walls remain best saved via the browser extension).
-- **Site adapters** ([`apps/server/src/extract/sites/`](apps/server/src/extract/sites)): Per-site hooks can customize fetch behavior, call APIs directly, skip futile browser fallbacks, or rewrite parsed DOM before Defuddle runs (for both server fetches and extension captures). Includes adapters for GitHub (API READMEs with optional `LOFU_GITHUB_TOKEN`, raw files), WeChat (article body, author, publish date), V2EX (honest UA + replies), Xiaohongshu (page-state extraction + login-wall detection), and Zhihu (fast fail with actionable advice). On a 15-bookmark sample, a large GitHub README grew from **104 to 19,870 words**, all 203 WeChat articles gained missing publish dates, and 46 of 47 Xiaohongshu error pages stopped being stored as `ok`.
-- **Clean Markdown, SVG figures & Math** ([`apps/server/src/extract/markdown.ts`](apps/server/src/extract/markdown.ts)): Rewrites HTML constructs that raw Markdown drops before conversion — inline SVG diagrams are sanitized and stored as images under `/figures/<hash>` ([`extract/figures.ts`](apps/server/src/extract/figures.ts)), KaTeX/MathML stay TeX (`$…$`, `$$…$$`) and are rendered as signed SVGs via MathJax (`/math/`), merged-cell tables are flattened cleanly, and tag-like prose stays text. Bumping `MARKDOWN_VERSION` re-converts stored HTML off-thread. Across 731 saved articles, 131 with raw HTML were cleaned with zero changes to the other 600 in **~1.7 s** of worker CPU.
-- **Article images & proxy cache**: Images stay at their original URLs, are probed for dimensions (PNG, GIF, JPEG with EXIF rotation, WebP, AVIF, SVG) so native readers lay them out without 0&times;0 jumps, and load through `/img/<signature>?u=` without a `Referer` (avoiding WeChat/CSDN hotlink blocks). With `&w=1360`, wide JPEG/PNG/WebP assets are resized to WebP off the main thread via `Bun.Image`, deduplicated in-flight, and LRU-cached on disk (`data/server/images/`, bounded by `LOFU_IMAGE_CACHE_MB`, default `2048`). On a real library, **94% of 1,305 images** were measured; a GitHub README with 471 screenshots shrank from **122 MB to 35 MB**, with cached images serving in **~20 ms** (vs. 0.4–2.7 s origin fetches) and all 471 loading in **3.3 s** instead of **55 s**.
+The server describes itself: `GET /openapi.json` is the OpenAPI 3.1 document, generated from the Zod schemas in [`packages/shared`](packages/shared), with an `operationId`, tags and a summary on every operation. Its description gives the rules they share: the error shape and its `code`s, the Trash, token scopes and compressed request bodies. `lofu` and [`skills/lofu/SKILL.md`](skills/lofu/SKILL.md) cover everyday use from a shell or an agent.
 
 ## Development
-
-Run the checks before opening a PR:
 
 ```sh
 bun run check                    # lint, typecheck and tests, plus the CLI, extension and reader checks for what you touched
 bun run check --all              # every check (--plan lists them without running)
 ```
 
-The architecture's invariants (one main-thread writer, every change bumps `seq`, append-only migrations, a bounded number of SQL shapes, block-page detection) are tests: [`apps/server/test/invariants.test.ts`](apps/server/test/invariants.test.ts). Meilisearch tests skip if `MEILI_URL` is unset.
+The architecture's invariants are tests ([`apps/server/test/invariants.test.ts`](apps/server/test/invariants.test.ts)), and so are the docs' checkable claims ([`scripts/docs.test.ts`](scripts/docs.test.ts)).
 
 ## License
 

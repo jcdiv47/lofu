@@ -19,6 +19,14 @@ export function requireScope(c: Context, scope: TokenScope): void {
   }
 }
 
+/** What each scope allows, as the OpenAPI document tells clients (`scopeFor` decides). */
+export const SCOPE_DOCS: Record<TokenScope, string> = {
+  read: "GETs and URL lookups",
+  write: "changes",
+  delete: "DELETEs and batch deletes",
+  admin: "settings and imports",
+};
+
 /**
  * The scope a /v1 request needs, by method and path: reading for GET (and
  * the lookup of URLs, a POST only for its body); deleting for DELETE (a

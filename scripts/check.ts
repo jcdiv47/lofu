@@ -6,6 +6,8 @@
  *
  *   bun run check [--all] [--plan]   (--all: every check; --plan: list them, run none)
  */
+import { readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { $ } from "bun";
 import { plan } from "./plan.ts";
 
@@ -21,6 +23,18 @@ if (process.argv.includes("--plan")) {
   process.exit(0);
 }
 
+const started = Date.now();
+/** Screenshots this run wrote (older ones are some other run's). */
+const fresh = (dir: string): string[] => {
+  try {
+    return readdirSync(dir, { recursive: true, encoding: "utf8" })
+      .map((f) => join(dir, f))
+      .filter((f) => f.endsWith(".png") && statSync(f).mtimeMs >= started);
+  } catch {
+    return [];
+  }
+};
+
 const failed: string[] = [];
 for (const s of steps) {
   console.error(`\n── ${s.name}: ${s.run.join(" ")}`);
@@ -32,9 +46,9 @@ const summary = failed.length
   ? `FAILED: ${failed.join(", ")}`
   : `ok: ${steps.map((s) => s.name).join(", ")}`;
 console.error(`\n${summary}`);
-const screens = steps.flatMap((s) => (s.screens && !failed.includes(s.name) ? [s.screens] : []));
-if (screens.length)
+const shots = steps.flatMap((s) => (s.screens ? fresh(s.screens) : []));
+if (shots.length)
   console.error(
-    `UI regressions don't fail assertions; look at the screenshots in:\n  ${screens.join("\n  ")}`,
+    `UI regressions don't fail assertions; look at these screenshots:\n  ${shots.join("\n  ")}`,
   );
 process.exit(failed.length ? 1 : 0);

@@ -677,6 +677,20 @@ mod tests {
     }
 
     #[test]
+    fn the_skill_shows_every_command() {
+        use clap::CommandFactory;
+        let missing: Vec<String> = Cli::command()
+            .get_subcommands()
+            .map(|c| format!("lofu {}", c.get_name()))
+            .filter(|c| !SKILL.contains(c.as_str()))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "skills/lofu/SKILL.md never shows {missing:?}: agents only know the commands it shows"
+        );
+    }
+
+    #[test]
     fn the_skill_states_the_exit_codes() {
         let api = |status| Error::Api {
             status,

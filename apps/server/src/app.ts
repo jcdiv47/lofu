@@ -1,11 +1,11 @@
 import { SQLiteError } from "bun:sqlite";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { Health } from "@lofu/shared";
+import { ERROR_CODES, type ErrorCode, Health } from "@lofu/shared";
 import type { Context } from "hono";
 import { compress } from "hono/compress";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
-import { grant, requireScope, scopeFor } from "./auth.ts";
+import { grant, requireScope, SCOPE_DOCS, scopeFor } from "./auth.ts";
 import type { AppContext } from "./context.ts";
 import { HttpError, readCapped } from "./errors.ts";
 import { FIGURE_HASH } from "./extract/figures.ts";
@@ -25,10 +25,25 @@ export const MAX_DECODED_BYTES = 32 * 1024 * 1024;
 const fail = (
   c: Context,
   status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 422 | 500 | 503,
-  code: string,
+  code: ErrorCode,
   error: string,
   details?: unknown,
 ) => c.json({ error, code, ...(details === undefined ? {} : { details }) }, status);
+
+/** The rules every operation shares, which no single schema states. */
+const API_DESCRIPTION = [
+  "Self-hosted bookmarks & read-later API.",
+  "",
+  `- Errors are \`{ error, code, details? }\`; branch on \`code\` (${ERROR_CODES.join(", ")}).`,
+  "- Every list comes as `{ items, … }`.",
+  `- Request bodies may be \`Content-Encoding: gzip\`, up to ${MAX_DECODED_BYTES / 1024 / 1024} MiB decoded.`,
+  "- The Trash (`trashed`) is left out of lists, search, lookups, highlights and tags unless " +
+    "asked for (`trashed=true|all`, `includeTrashed`); `/v1/sync` sends everything. Deleting " +
+    "a bookmark already in the Trash removes it for good.",
+  `- Bearer tokens have scopes: ${Object.entries(SCOPE_DOCS)
+    .map(([s, what]) => `\`${s}\` (${what})`)
+    .join(", ")}; a request without its scope is a 403 \`FORBIDDEN\`.`,
+].join("\n");
 
 export function createApp(ctx: AppContext) {
   const app = new OpenAPIHono({
@@ -201,7 +216,7 @@ export function createApp(ctx: AppContext) {
     info: {
       title: "lofu",
       version: VERSION,
-      description: "Self-hosted bookmarks & read-later API",
+      description: API_DESCRIPTION,
     },
     security: [{ bearer: [] }],
   });

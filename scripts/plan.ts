@@ -4,6 +4,7 @@ import { dirname, join, relative, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
 
+/** `screens`: where the step writes screenshots, which check.ts lists if this run wrote any. */
 export type Step = { name: string; run: string[]; screens?: string };
 
 /**
@@ -74,11 +75,6 @@ export function plan(changed: string[], all = false): Step[] {
       },
     );
   if (touches("apps/reader/", ...sharedFilesUsedBy("apps/reader")))
-    steps.push({
-      name: "reader",
-      run: ["bun", "run", "reader:test"],
-      screens:
-        "apps/reader/e2e/screens/ (after `bun apps/reader/e2e/web.ts`; see apps/reader/README.md)",
-    });
+    steps.push({ name: "reader", run: ["bun", "run", "reader:test"] });
   return steps;
 }

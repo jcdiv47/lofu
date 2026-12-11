@@ -1,3 +1,5 @@
+import type { ErrorCode } from "@lofu/shared";
+
 /**
  * Errors the API turns into responses (app.ts). Each has a status and a
  * stable `code` clients can branch on; anything else is a 500.
@@ -5,7 +7,7 @@
 export class HttpError extends Error {
   constructor(
     readonly status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 422 | 503,
-    readonly code: string,
+    readonly code: ErrorCode,
     message: string,
     readonly details?: unknown,
   ) {

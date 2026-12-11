@@ -530,17 +530,35 @@ export const UpdateSettings = z
   .meta({ id: "UpdateSettings" });
 export type UpdateSettings = z.infer<typeof UpdateSettings>;
 
+/**
+ * Every `code` an error response can carry. The CONTENT_* ones come only from
+ * `GET /v1/bookmarks/{id}/content`: CONTENT_PENDING (409), CONTENT_FAILED and
+ * CONTENT_SKIPPED (422), CONTENT_NOT_FOUND (404).
+ */
+export const ERROR_CODES = [
+  "INVALID_REQUEST",
+  "UNAUTHORIZED",
+  "FORBIDDEN",
+  "NOT_FOUND",
+  "CONFLICT",
+  "SEQ_CONFLICT",
+  "PAYLOAD_TOO_LARGE",
+  "UNSUPPORTED_MEDIA_TYPE",
+  "SEARCH_UNAVAILABLE",
+  "INTERNAL_ERROR",
+  "CONTENT_PENDING",
+  "CONTENT_FAILED",
+  "CONTENT_SKIPPED",
+  "CONTENT_NOT_FOUND",
+] as const;
+export const ErrorCode = z.enum(ERROR_CODES).meta({ id: "ErrorCode" });
+export type ErrorCode = z.infer<typeof ErrorCode>;
+
 export const ApiError = z
   .object({
     error: z.string(),
-    /**
-     * Stable machine-readable code: INVALID_REQUEST, UNAUTHORIZED, FORBIDDEN,
-     * NOT_FOUND, CONFLICT, SEQ_CONFLICT, PAYLOAD_TOO_LARGE,
-     * UNSUPPORTED_MEDIA_TYPE, SEARCH_UNAVAILABLE, INTERNAL_ERROR; for
-     * `GET /v1/bookmarks/{id}/content` also CONTENT_PENDING (409),
-     * CONTENT_FAILED and CONTENT_SKIPPED (422), CONTENT_NOT_FOUND (404).
-     */
-    code: z.string().optional(),
+    /** Stable and machine-readable: branch on this, not on `error`. */
+    code: ErrorCode.optional(),
     details: z.unknown().optional(),
   })
   .meta({ id: "ApiError" });

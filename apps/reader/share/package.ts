@@ -124,7 +124,7 @@ const packageArgs = [
 ];
 const env: Record<string, string | undefined> = {
   ...process.env,
-  // Without it the runner links for iOS 10, which lacks `___chkstk_darwin` (README).
+  // Without it the runner links for iOS 10, which lacks `___chkstk_darwin` QuickJS needs; nsh.json's MinimumOSVersion must match (scripts/reader-manifest.test.ts).
   IPHONEOS_DEPLOYMENT_TARGET: minimumOS,
 };
 if (!device) {
