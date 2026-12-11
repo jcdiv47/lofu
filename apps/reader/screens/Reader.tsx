@@ -64,6 +64,7 @@ import {
   openOriginal,
   shareBookmark,
   showBookmarkMenu,
+  toggleFavorite,
   toolbarActions,
 } from "../lib/actions";
 import { keepAndroidKeyboardAway } from "../lib/android";
@@ -94,6 +95,7 @@ import {
 import { nativeEditMenu, useEditMenuItem } from "../lib/editMenu";
 import { isFootnoteNumber, numberFootnotes, raiseFootnotes } from "../lib/footnotes";
 import { readingTime, shortDate } from "../lib/format";
+import { feel } from "../lib/haptics";
 import { fonts, glass, glyphColors, highlightClass, look } from "../lib/look";
 import {
   depthTitle,
@@ -115,7 +117,6 @@ import {
   addHighlight as saveHighlight,
   setHighlightCount,
   sync,
-  updateBookmark,
 } from "../lib/store";
 import { contentLeft, nativeToolbar, useToolbar } from "../lib/toolbar";
 
@@ -831,6 +832,7 @@ export function Reader(props: {
     view?.setSelection(s.to, s.to); // collapse it: the bubble menu closes
     try {
       const h = await saveHighlight(props.bookmark.id, quote);
+      feel.toggle();
       place([...all(), h]);
       keepHighlights();
     } catch (e) {
@@ -841,6 +843,7 @@ export function Reader(props: {
   const removeHighlights = async (gone: Highlight[]) => {
     try {
       for (const h of gone) await dropHighlight(h);
+      feel.toggle();
       place(all().filter((h) => !gone.includes(h)));
       keepHighlights();
     } catch (e) {
@@ -1010,7 +1013,7 @@ export function Reader(props: {
     const s = selection();
     return !!s && !s.empty;
   };
-  const favorite = () => void updateBookmark(b().id, { favorite: !b().favorite }).catch(() => {});
+  const favorite = () => toggleFavorite(b());
   const remove = () =>
     void deleteBookmark(b()).then((gone) => {
       if (gone) props.onBack();

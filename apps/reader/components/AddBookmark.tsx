@@ -2,6 +2,7 @@ import { Clipboard, platform, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { extractUrl, isRedirectLink } from "../../../packages/shared/src/links";
 import type { Bookmark } from "../lib/api";
+import { feel } from "../lib/haptics";
 import {
   addBookmark,
   collectionName,
@@ -85,11 +86,13 @@ export function AddBookmark(props: {
     if (busy()) return;
     const u = extractUrl(url());
     if (!u) {
+      feel.failed();
       error.set("No web address in that text.");
       return;
     }
     const saved = savedFor(u);
     if (saved) {
+      feel.warn();
       error.set(alreadySaved(saved));
       return;
     }
@@ -97,9 +100,15 @@ export function AddBookmark(props: {
     error.set("");
     try {
       const { bookmark, existing } = await addBookmark(u, props.source);
-      if (existing) error.set(alreadySaved(bookmark));
-      else props.onDone(bookmark);
+      if (existing) {
+        feel.warn();
+        error.set(alreadySaved(bookmark));
+      } else {
+        feel.done();
+        props.onDone(bookmark);
+      }
     } catch (e) {
+      feel.failed();
       error.set((e as Error).message);
     } finally {
       busy.set(false);

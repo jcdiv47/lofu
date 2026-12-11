@@ -15,13 +15,15 @@ import {
   canShare,
   chooseDestination,
   deleteBookmark,
+  putBack,
   shareBookmark,
   showBookmarkMenu,
 } from "../lib/actions";
 import type { Bookmark } from "../lib/api";
+import { feel } from "../lib/haptics";
 import { glyphColors, look } from "../lib/look";
-import { curve, glideNext } from "../lib/motion";
-import { inTrash, restoreBookmark } from "../lib/store";
+import { curve } from "../lib/motion";
+import { inTrash } from "../lib/store";
 import { BookmarkHeadline, BookmarkRow, type Shows } from "./BookmarkCard";
 import { focusRing, Icon, type IconName } from "./ui";
 
@@ -195,10 +197,7 @@ export function SwipeRow(props: {
               label="Put Back"
               tone={look().tag}
               testID="swipe-restore"
-              onPress={then(() => {
-                glideNext();
-                void restoreBookmark(b().id).catch(() => {});
-              })}
+              onPress={then(() => putBack(b()))}
             />
           </If>
         </View>
@@ -246,10 +245,13 @@ export function SwipeRow(props: {
           const t = trail();
           // Pick up from where the row shows (a stretched end), not the finger.
           x.set(shown(at, t));
-          if (e.cancelled) settle(open() === "lead" ? LEAD : open() === "trail" ? -t : 0);
-          else if (heading > LEAD / 2 && open() !== "trail") settle(LEAD, e.velocity.x);
-          else if (heading < -t / 2 && open() !== "lead") settle(-t, e.velocity.x);
+          const was = open();
+          if (e.cancelled) settle(was === "lead" ? LEAD : was === "trail" ? -t : 0);
+          else if (heading > LEAD / 2 && was !== "trail") settle(LEAD, e.velocity.x);
+          else if (heading < -t / 2 && was !== "lead") settle(-t, e.velocity.x);
           else settle(0, e.velocity.x);
+          // A side the drag opened clicks into place; shutting is quiet.
+          if (open() && open() !== was) feel.tick();
         }}
         class="overflow-hidden bg-paper"
         style={{ transform: [{ translateX: offset }] }}

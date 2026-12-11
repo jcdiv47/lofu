@@ -34,6 +34,7 @@ import {
   systemMenu,
   systemMenus,
 } from "../lib/actions";
+import { feel } from "../lib/haptics";
 import { fonts, look } from "../lib/look";
 import {
   type CollectionSort,
@@ -138,7 +139,10 @@ export function Home(props: {
       onPress={() => props.onSelect(source)}
       onLongPress={
         source.kind === "collection" || source.kind === "tag"
-          ? (e) => void showSourceMenu(source, e.pagePosition)
+          ? (e) => {
+              feel.lift();
+              void showSourceMenu(source, e.pagePosition);
+            }
           : undefined
       }
       onContextMenu={

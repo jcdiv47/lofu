@@ -12,6 +12,7 @@ import { AlertDialog, Button, Input, Switch } from "nsh/base";
 import { isAvailable as desktopMenus, Menu } from "nsh/desktop";
 import { systemMenu, systemMenus } from "../lib/actions";
 import type { Bookmark } from "../lib/api";
+import { feel } from "../lib/haptics";
 import { fonts } from "../lib/look";
 import { css, curve } from "../lib/motion";
 import { sortedCollections } from "../lib/prefs";
@@ -121,6 +122,7 @@ export function EditBookmark(props: {
       await updateBookmark(b().id, patch);
       props.onDone();
     } catch (e) {
+      feel.failed();
       error.set((e as Error).message);
     } finally {
       busy.set(false);

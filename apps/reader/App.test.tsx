@@ -1801,3 +1801,95 @@ test("desktop: Edit moves a bookmark to a collection and makes it a favorite", a
   await app.waitUntil(() => log.patches.length > 0);
   expect(log.patches[0]).toEqual(["a", { collectionId: null, favorite: true }]);
 });
+
+/** Stands in for nsh's haptics, logging each one the app plays. */
+const haptics = (log: string[]) => ({
+  "nsh/mobile": {
+    "Haptics.selection": () => void log.push("selection"),
+    "Haptics.impact": (style?: string | null) => void log.push(`impact:${style ?? "medium"}`),
+    "Haptics.notification": (kind?: string | null) =>
+      void log.push(`notification:${kind ?? "success"}`),
+  },
+});
+
+test("phone haptics: a held row lifts its menu; favoriting taps, deleting thuds", async () => {
+  const played: string[] = [];
+  const log = { patches: [] as [string, unknown][], deletes: [] as string[] };
+  const app = await open("./App.tsx", {
+    ...saved,
+    network: editable(log),
+    modules: haptics(played),
+  });
+  await app.waitFor("id:source-all");
+  await app.press("id:source-all");
+  await app.waitFor("text:Article a");
+  expect(played).toEqual([]);
+
+  // Headless has no system menu: the long press's menu is an action sheet.
+  const choices = ["Add to Favorites", "Delete"];
+  app.onDialog(() => choices.shift() ?? null);
+  await app.longPress("id:row-a");
+  await app.waitUntil(() => log.patches.length === 1);
+  expect(played).toEqual(["impact:medium", "impact:light"]);
+
+  await app.longPress("id:row-a");
+  await app.waitUntil(() => log.patches.length === 2);
+  expect(log.patches[1]).toEqual(["a", { trashed: true }]);
+  expect(played).toEqual(["impact:medium", "impact:light", "impact:medium", "impact:medium"]);
+});
+
+test("phone haptics: saving a link succeeds, an address that's saved already warns", async () => {
+  const played: string[] = [];
+  const app = await open("./App.tsx", {
+    ...saved,
+    network: saveStub([]),
+    modules: haptics(played),
+  });
+  await app.waitFor("id:source-all");
+  await app.press("id:source-all");
+  await app.waitFor("text:Article a");
+  await app.press("label:Add bookmark");
+  await app.waitFor("id:add-url");
+  await app.type("id:add-url", "https://example.com/a");
+  await app.press("id:add-save");
+  await app.waitUntil(() => app.texts().some((t) => t.startsWith("Already saved")));
+  expect(played).toEqual(["notification:warning"]);
+
+  await app.clear("id:add-url");
+  await app.type("id:add-url", "https://new.example/x");
+  await app.press("id:add-save");
+  await app.waitFor("text:new.example/x");
+  expect(played).toEqual(["notification:warning", "notification:success"]);
+});
+
+test("phone haptics: a server that refuses the token buzzes", async () => {
+  const played: string[] = [];
+  const app = await open("./App.tsx", {
+    network: { [`GET ${S}/v1/sync*`]: { status: 401, body: { error: "unauthorized" } } },
+    modules: haptics(played),
+  });
+  await app.waitFor("id:server");
+  await app.type("id:server", `${S}/`);
+  await app.type("id:token", "lofu_wrong");
+  await app.press("id:connect");
+  await app.waitFor("text:The server didn't accept this token.");
+  expect(played).toEqual(["notification:error"]);
+});
+
+test("desktop haptics: none, the Mac has no haptics of the app's", async () => {
+  const played: string[] = [];
+  const log = { patches: [] as [string, unknown][], deletes: [] as string[] };
+  const app = await open("./App.tsx", {
+    ...saved,
+    platform: "macos",
+    width: 1200,
+    height: 800,
+    network: editable(log),
+    modules: haptics(played),
+  });
+  await app.waitFor("id:card-a");
+  await app.rightClick("id:card-a");
+  await app.chooseMenuItem("Add to Favorites");
+  await app.waitUntil(() => log.patches.length === 1);
+  expect(played).toEqual([]);
+});
