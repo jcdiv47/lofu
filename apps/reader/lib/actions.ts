@@ -5,6 +5,7 @@ import { isAvailable, Menu } from "nsh/desktop";
 import { Share } from "nsh-extra";
 import { promptText } from "../components/Prompt";
 import { api, type Bookmark } from "./api";
+import { feel } from "./haptics";
 import { glideNext } from "./motion";
 import { type OpenIn, prefs, sortedCollections } from "./prefs";
 import { opensAsPage } from "./sites";
@@ -64,13 +65,15 @@ export function setSearchFocus(focus: (() => void) | null) {
 }
 export const focusSearch = () => searchFocus?.();
 
-/** A message with an OK. */
-export const notice = (title: string, description: string) =>
-  AlertDialog.show({
+/** What went wrong, with an OK (and the failure's haptic). */
+export const notice = (title: string, description: string) => {
+  feel.failed();
+  return AlertDialog.show({
     title,
     description,
     actions: [{ id: "ok", label: "OK", role: "cancel" }],
   });
+};
 
 /** Edits a bookmark's title, tags and note. */
 export const editBookmark = (b: Bookmark) => edit?.(b);
@@ -222,6 +225,7 @@ async function actionSheet(title: string, actions: SheetAction[]): Promise<strin
 
 const move = (b: Bookmark, to: string | null) => {
   if (!inTrash(b) && b.collectionId === to) return;
+  feel.place();
   glideNext();
   void moveBookmark(b.id, to).catch(() => {});
 };
@@ -277,6 +281,7 @@ const moveEntries = (b: Bookmark): MenuEntry[] =>
  */
 export async function deleteBookmark(b: Bookmark): Promise<boolean> {
   if (!inTrash(b)) {
+    feel.remove();
     glideNext();
     void trashBookmark(b.id).catch(() => {});
     return true;
@@ -290,9 +295,23 @@ export async function deleteBookmark(b: Bookmark): Promise<boolean> {
     ],
   });
   if (action !== "delete") return false;
+  feel.remove();
   glideNext();
   void deleteForever(b.id).catch(() => {});
   return true;
+}
+
+/** Out of the Trash, back where it was. */
+export function putBack(b: Bookmark) {
+  feel.place();
+  glideNext();
+  void restoreBookmark(b.id).catch(() => {});
+}
+
+/** Makes it a favorite, or no longer one. */
+export function toggleFavorite(b: Bookmark) {
+  feel.toggle();
+  void updateBookmark(b.id, { favorite: !b.favorite }).catch(() => {});
 }
 
 /**
@@ -363,7 +382,7 @@ export function bookmarkActions(b: Bookmark, o: BookmarkMenuOptions = {}): Bookm
       label: b.favorite ? "Remove from Favorites" : "Add to Favorites",
       symbol: b.favorite ? "star.slash" : "star",
       group: "bookmark",
-      run: () => void updateBookmark(b.id, { favorite: !b.favorite }).catch(() => {}),
+      run: () => toggleFavorite(b),
     },
     !!edit && {
       id: "edit",
@@ -384,10 +403,7 @@ export function bookmarkActions(b: Bookmark, o: BookmarkMenuOptions = {}): Bookm
       label: "Put Back",
       symbol: "arrow.uturn.backward",
       group: "bookmark",
-      run: () => {
-        glideNext();
-        void restoreBookmark(b.id).catch(() => {});
-      },
+      run: () => putBack(b),
     },
     b.contentStatus === "failed" &&
       !opensAsPage(b) && {
@@ -630,8 +646,12 @@ async function confirmDeleteCollection(id: string, onGone?: () => void) {
     ],
   });
   if (action !== "delete") return;
-  await deleteCollection(id).then(onGone, (e) =>
-    notice("Couldn't delete it", (e as Error).message),
+  await deleteCollection(id).then(
+    () => {
+      feel.remove();
+      onGone?.();
+    },
+    (e) => notice("Couldn't delete it", (e as Error).message),
   );
 }
 
@@ -659,5 +679,11 @@ async function confirmDeleteTag(name: string, onGone?: () => void) {
     ],
   });
   if (action !== "delete") return;
-  await deleteTag(name).then(onGone, (e) => notice("Couldn't delete it", (e as Error).message));
+  await deleteTag(name).then(
+    () => {
+      feel.remove();
+      onGone?.();
+    },
+    (e) => notice("Couldn't delete it", (e as Error).message),
+  );
 }

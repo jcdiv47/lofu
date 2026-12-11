@@ -37,6 +37,7 @@ import {
 } from "../lib/articles";
 import { onDisk } from "../lib/files";
 import { type TimeFormat, timeOfDay } from "../lib/format";
+import { feel } from "../lib/haptics";
 import { fonts, look } from "../lib/look";
 import { type OpenIn, prefs, setPrefs, timeFormat } from "../lib/prefs";
 import { signOut } from "../lib/session";
@@ -94,10 +95,12 @@ function useConnection(onDone: () => void) {
     if (busy()) return;
     const s = { server: normalizeServer(server()), token: token().trim() };
     if (!/^https?:\/\//.test(s.server)) {
+      feel.failed();
       error.set("The address starts with https:// (or http:// on your own network).");
       return;
     }
     if (!s.token) {
+      feel.failed();
       error.set(`Paste a token from “${TOKEN_COMMAND}” on the server.`);
       return;
     }
@@ -106,9 +109,11 @@ function useConnection(onDone: () => void) {
     try {
       await api.check(s);
       await saveSettings(s);
+      feel.done();
       before?.();
       onDone();
     } catch (e) {
+      feel.failed();
       error.set((e as Error).message);
     } finally {
       busy.set(false);

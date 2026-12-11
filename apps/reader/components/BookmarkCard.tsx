@@ -4,6 +4,7 @@ import type { Bookmark } from "../lib/api";
 import { isKept } from "../lib/articles";
 import { onDisk } from "../lib/files";
 import { markRuns, readingTime, shortDate, timeAgo } from "../lib/format";
+import { feel } from "../lib/haptics";
 import { fonts, glyphColors, look } from "../lib/look";
 import { motion } from "../lib/motion";
 import { displayTitle, type ShowField, timeFormat } from "../lib/prefs";
@@ -272,12 +273,15 @@ interface ItemProps {
   touch?: boolean;
 }
 
+/** A held finger opens the bookmark's menu, with the lift a long press's menu has. */
+const holdMenu = (b: () => Bookmark) => (e: { pagePosition: { x: number; y: number } }) => {
+  feel.lift();
+  void showBookmarkMenu(b(), { at: e.pagePosition });
+};
+
 /** The menu from a long press, on phones. */
 const longPress = (b: () => Bookmark, touch?: boolean) =>
-  touch && nativeMenus
-    ? (e: { pagePosition: { x: number; y: number } }) =>
-        void showBookmarkMenu(b(), { at: e.pagePosition })
-    : undefined;
+  touch && nativeMenus ? holdMenu(b) : undefined;
 
 /** Tags past this many are counted ("+2") rather than cut off mid-name. */
 const TAGS_SHOWN = 3;
@@ -514,9 +518,7 @@ export function BookmarkRow(props: {
       ref={props.drag?.ref}
       {...(props.drag?.handlers ?? {})}
       onPress={props.onOpen}
-      onLongPress={
-        nativeMenus ? (e) => void showBookmarkMenu(b(), { at: e.pagePosition }) : undefined
-      }
+      onLongPress={nativeMenus ? holdMenu(b) : undefined}
       onContextMenu={
         nativeMenus ? (e) => void showBookmarkMenu(b(), { at: e.pagePosition }) : undefined
       }

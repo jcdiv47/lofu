@@ -3,6 +3,7 @@ import { batch, keyboardFrame, safeArea, signal, Text, View, windowSize } from "
 import { Input } from "nsh/base";
 import { isAvailable as desktop } from "nsh/desktop";
 import { onAndroidBack } from "../lib/android";
+import { feel } from "../lib/haptics";
 import { glass, look } from "../lib/look";
 import { ActionButton, ErrorText, GlassButton, GlassTint } from "./ui";
 
@@ -59,6 +60,7 @@ async function askSystem(opts: Omit<Ask, "done">): Promise<boolean> {
       await opts.run(text);
       return true;
     } catch (e) {
+      feel.failed();
       message = (e as Error).message;
       value = answer.text;
     }
@@ -93,6 +95,7 @@ function usePrompt(ask: Ask) {
       await ask.run(text().trim());
       close(true);
     } catch (e) {
+      feel.failed();
       batch(() => {
         error.set((e as Error).message);
         busy.set(false);

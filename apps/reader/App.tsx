@@ -37,6 +37,7 @@ import {
   setReader,
   shareBookmark,
   showBookmarkMenu,
+  toggleFavorite,
 } from "./lib/actions";
 import { incomingShare, listenForShares } from "./lib/android";
 import type { Bookmark } from "./lib/api";
@@ -44,15 +45,7 @@ import { loadSettings, shareLogin } from "./lib/api";
 import { fonts, glass, hasGlass, look } from "./lib/look";
 import { prefs, setPrefs } from "./lib/prefs";
 import { screen } from "./lib/session";
-import {
-  bookmark as current,
-  reset,
-  type Source,
-  sourceTitle,
-  start,
-  sync,
-  updateBookmark,
-} from "./lib/store";
+import { bookmark as current, reset, type Source, sourceTitle, start, sync } from "./lib/store";
 import { SWIPE_STACK, useSwipeBack } from "./lib/swipe";
 import { contentLeft, nativeToolbar, toolbarBlocked, toolbarLead } from "./lib/toolbar";
 import { Browser } from "./screens/Browser";
@@ -688,8 +681,7 @@ function useMenuBar(app: {
             label: b?.favorite ? "Remove from Favorites" : "Add to Favorites",
             shortcut: "mod+d",
             disabled: !b || b.trashed,
-            onSelect: () =>
-              b && void updateBookmark(b.id, { favorite: !b.favorite }).catch(() => {}),
+            onSelect: () => b && toggleFavorite(b),
           },
           {
             label: "Edit Title, Tags and Note…",
@@ -911,8 +903,7 @@ function Phone(props: { onReconnect: () => void }) {
                         key: "reader-favorite",
                         symbol: b().favorite ? "star.fill" : "star",
                         label: b().favorite ? "Remove from favorites" : "Add to favorites",
-                        onPress: () =>
-                          void updateBookmark(b().id, { favorite: !b().favorite }).catch(() => {}),
+                        onPress: () => toggleFavorite(b()),
                       },
                     ],
                   }}

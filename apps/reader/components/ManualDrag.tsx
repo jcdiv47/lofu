@@ -9,6 +9,7 @@ import {
   type ViewStyle,
 } from "nsh";
 import type { Bookmark } from "../lib/api";
+import { feel } from "../lib/haptics";
 import { dropBookmark } from "../lib/manual";
 
 /** A cell on screen: its bookmark and its frame in the root view. */
@@ -97,6 +98,7 @@ export function useManualDrag(opts: {
     const rest = all.filter((x) => x.id !== id);
     const i = rest.findIndex((x) => x.id === target.id);
     if (!b || i < 0) return;
+    feel.place();
     void dropBookmark(b, rest, target.after ? i + 1 : i).catch(() => {});
   };
 
@@ -108,6 +110,7 @@ export function useManualDrag(opts: {
     const handlers = PanResponder.create({
       onMoveShouldSetPanResponder: (_, g) => opts.enabled() && Math.hypot(g.dx, g.dy) > 5,
       onPanResponderGrant: () => {
+        feel.lift();
         const id = b().id;
         drag.set({ id, dx: 0, dy: 0, frames: [], origin: { x: 0, y: 0 }, target: null });
         void measureAll().then(({ frames, origin }) => {
@@ -119,7 +122,10 @@ export function useManualDrag(opts: {
         const d = drag();
         if (!d) return;
         last = { x: g.moveX, y: g.moveY };
-        drag.set({ ...d, dx: g.dx, dy: g.dy, target: targetAt(d.frames, g.moveX, g.moveY, d.id) });
+        const target = targetAt(d.frames, g.moveX, g.moveY, d.id);
+        // Each new landing place clicks, as a picker's value does.
+        if (target && (target.id !== d.target?.id || target.after !== d.target?.after)) feel.tick();
+        drag.set({ ...d, dx: g.dx, dy: g.dy, target });
       },
       onPanResponderRelease: (_, g) => {
         const d = drag();
