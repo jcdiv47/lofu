@@ -54,6 +54,8 @@ mod mac {
 
     thread_local! {
         static SHOWN: RefCell<Option<Shown>> = const { RefCell::new(None) };
+        /// The width asked for before the app's window was on screen, for `retry`.
+        static PENDING: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
     }
 
     define_class!(
@@ -83,7 +85,8 @@ mod mac {
         }
     );
 
-    /// The app's window: the main one, else the key one, else the first.
+    /// The app's window: the main one, else the key one, else the first on
+    /// screen; none before it's on screen.
     pub(crate) unsafe fn window() -> Option<Retained<AnyObject>> {
         unsafe {
             let app: Retained<AnyObject> = msg_send![class!(NSApplication), sharedApplication];
@@ -96,15 +99,14 @@ mod mac {
                 return key;
             }
             // Started in the background (no main or key window yet), the
-            // app's window is the first one on screen: AppKit lists hidden
-            // helper windows too.
+            // app's window is the first one on screen. Not the first one
+            // listed: AppKit lists a hidden window of nsh's too.
             let windows: Retained<objc2_foundation::NSArray<AnyObject>> =
                 msg_send![&*app, windows];
-            let visible = windows.iter().find(|w| {
+            windows.iter().find(|w| {
                 let shown: bool = msg_send![&**w, isVisible];
                 shown
-            });
-            visible.or_else(|| windows.iter().next())
+            })
         }
     }
 
@@ -157,7 +159,15 @@ mod mac {
                 clear_holder();
                 return;
             }
-            let Some(window) = window() else { return };
+            let Some(window) = window() else {
+                // Launched in the background, the app asks before its
+                // window is on screen: the sidebar waits for it.
+                if PENDING.replace(Some(width)).is_none() {
+                    retry();
+                }
+                return;
+            };
+            PENDING.set(None);
             let Some(content): Option<Retained<AnyObject>> = msg_send![&*window, contentView]
             else {
                 return;
@@ -207,7 +217,23 @@ mod mac {
         }
     }
 
+    /// Shows the sidebar asked for before the window was on screen, once it is.
+    fn retry() {
+        let Ok(later) = dispatch2::DispatchTime::try_from(std::time::Duration::from_millis(50))
+        else {
+            return;
+        };
+        let _ = dispatch2::DispatchQueue::main().after(later, || {
+            if let Some(width) = PENDING.take() {
+                // SAFETY: on the main thread.
+                unsafe { install(width) };
+            }
+        });
+    }
+
     unsafe fn remove() {
+        // Hidden before the window showed: it no longer waits.
+        PENDING.set(None);
         if let Some(shown) = SHOWN.with(|s| s.borrow_mut().take()) {
             unsafe {
                 let _: () = msg_send![&*shown.host, removeFromSuperview];
