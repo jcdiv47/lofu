@@ -85,7 +85,7 @@ services:
   browser:
     # A browser running untrusted pages needs its updates. Pinned so a deploy
     # is reproducible; Dependabot proposes each new release weekly.
-    image: chromedp/headless-shell:159.0.8154.13@sha256:381353d3530ab9d579d2fe8b9c0f4519c995617f5a71daf6bb649e2d12005bd9
+    image: chromedp/headless-shell:159.0.8154.34@sha256:5bb2432d550896f4cb4266c367c48d82e6e2ed61f71ced68687bb175d62ce312
     restart: unless-stopped
     user: "65534:65534"
     environment:
