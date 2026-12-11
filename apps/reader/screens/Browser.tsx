@@ -39,15 +39,14 @@ import type { Bookmark } from "../lib/api";
 import { glass } from "../lib/look";
 import { bookmark as current } from "../lib/store";
 import { contentLeft, nativeToolbar, useToolbar } from "../lib/toolbar";
-import { isAppLinkRefusal } from "../lib/web";
+import { DISMISS_SIGN_IN, isAppLinkRefusal } from "../lib/web";
 
 /**
- * The room before the page's title that the window toolbar's back pill
+ * The room before the page's title that the window toolbar's back button
  * takes (macOS), from the content's left edge, until the toolbar says where
- * it ends (its `mark`; measured on macOS 26, where AppKit gives the space
- * before it a slot of at least 36 points).
+ * it ends (its `mark`): the reader's `BACK_ROOM`, as the button is the same.
  */
-const NAV_ROOM = 120;
+const NAV_ROOM = 74;
 /** The window toolbar's items at the trailing end (macOS): back, forward, stop; the compass; •••. */
 const ACTIONS_ROOM = 220;
 
@@ -90,7 +89,7 @@ export function Browser(props: {
   wide: boolean;
   /** The bookmark the page is the original of: its menu is the •••. */
   bookmark?: Bookmark;
-  /** The desktops: what the back pill returns to ("Library"). */
+  /** The desktops: what the back button returns to ("Library"), for its label. */
   backLabel?: string;
   /** Leading room for the window's controls when the sidebar is hidden. */
   toolbarInset?: number;
@@ -223,7 +222,6 @@ export function Browser(props: {
         kind: "button",
         id: "close",
         symbol: "chevron.left",
-        title: `‹ ${props.backLabel ?? "Library"}`,
         label: `Back to the ${(props.backLabel ?? "Library").toLowerCase()}`,
         onPress: leave,
       },
@@ -296,14 +294,11 @@ export function Browser(props: {
               accessibilityLabel={`Back to the ${(props.backLabel ?? "Library").toLowerCase()}`}
               testID="web-close"
               onPress={leave}
-              class="h-8 flex-row items-center gap-1 rounded-full pr-3.5 pl-2.5 active:opacity-60"
+              class="h-8 w-8 items-center justify-center rounded-full active:opacity-60"
               style={{ ...glass(), borderCurve: "continuous" }}
             >
               <GlassTint />
               <Icon name="back" size={14} class="tint-ink" />
-              <Text class="text-ink" style={{ fontSize: 13, fontWeight: "500" }}>
-                {props.backLabel ?? "Library"}
-              </Text>
             </View>
           </If>
           <View class="flex-1 px-1">
@@ -402,6 +397,7 @@ export function Browser(props: {
             if (r) web = r;
           }}
           desktop={{ allowsBackForwardNavigationGestures: true }}
+          injectedJavaScriptBeforeContentLoaded={DISMISS_SIGN_IN}
           onNavigationStateChange={(e) => at.set(e)}
           onLoadStart={() => failed.set(null)}
           onError={(e) => {
