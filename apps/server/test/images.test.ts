@@ -6,6 +6,7 @@ import { ImageCache } from "../src/extract/imageCache.ts";
 import { imageSize } from "../src/extract/imageSize.ts";
 import {
   ARTICLE_IMAGE_WIDTH,
+  COVER_IMAGE_WIDTH,
   gifFrames,
   markdownImages,
   measureImage,
@@ -139,6 +140,12 @@ describe("article images", () => {
     expect(new Uint8Array(await again.arrayBuffer())).toEqual(bytes);
     expect(served.get("/wide.png")).toBe(before + 1);
 
+    // A cover, smaller still.
+    const cover = await app.request(sys.ctx.images.coverPath(`${base}/wide.png`, base)!);
+    expect((await new Bun.Image(await cover.arrayBuffer()).metadata()).width).toBe(
+      COVER_IMAGE_WIDTH,
+    );
+
     // Without a width, the original (kept on its own).
     const original = await app.request(sys.ctx.images.path(`${base}/wide.png`)!);
     expect(original.headers.get("content-type")).toBe("image/png");
@@ -183,7 +190,7 @@ describe("article images", () => {
   test("covers load through the proxy too, relative ones resolved against the page", async () => {
     // A hotlink-protected cover (WeChat, CSDN), stored relative as old rows may be.
     const b = await api("PATCH", `/v1/bookmarks/${id}`, { coverUrl: "/hotlinked.png" });
-    expect(b.data.coverProxy).toBe(sys.ctx.images.path(`${base}/hotlinked.png`));
+    expect(b.data.coverProxy).toBe(sys.ctx.images.path(`${base}/hotlinked.png`, COVER_IMAGE_WIDTH));
     // The reader's page sends its own Referer; the proxy doesn't pass it on.
     const res = await app.request(b.data.coverProxy, {
       headers: { referer: "https://reader.test/" },

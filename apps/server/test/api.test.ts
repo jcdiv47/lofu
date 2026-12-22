@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { COVER_IMAGE_WIDTH } from "../src/extract/images.ts";
 import { setupServer } from "./harness.ts";
 
 const { sys, app, api, base, withSearch } = setupServer();
@@ -39,7 +40,7 @@ describe("bookmarks", () => {
     expect(b.data.type).toBe("article");
     expect(b.data.author).toBe("Ada Baker");
     expect(b.data.coverUrl).toBe("https://example.com/cover.jpg");
-    expect(b.data.coverProxy).toBe(sys.ctx.images.path("https://example.com/cover.jpg"));
+    expect(b.data.coverProxy).toBe(sys.ctx.images.coverPath("https://example.com/cover.jpg", base));
     expect(b.data.content).toContain("zymurgy");
     expect(b.data.content).not.toContain("Privacy");
   });
@@ -215,8 +216,10 @@ describe("bookmarks", () => {
   });
 
   test("every bookmark carries its cover's proxy path", async () => {
-    const proxy = sys.ctx.images.path("https://example.com/cover.jpg");
-    expect(proxy).toMatch(/^\/img\/[\w-]{22}\?u=https%3A%2F%2Fexample\.com%2Fcover\.jpg$/);
+    const proxy = sys.ctx.images.coverPath("https://example.com/cover.jpg", base);
+    expect(proxy).toMatch(
+      /^\/img\/[\w-]{22}\?u=https%3A%2F%2Fexample\.com%2Fcover\.jpg&w=800&v=2$/,
+    );
     const listed = (await api("GET", "/v1/bookmarks?limit=500")).data.items;
     expect(listed.find((b: any) => b.id === id).coverProxy).toBe(proxy);
     const synced = (await api("GET", "/v1/sync?since=0&limit=5000")).data.bookmarks;
@@ -230,9 +233,11 @@ describe("bookmarks", () => {
     expect(page.coverProxy).toBeNull();
     const rel = await api("PATCH", `/v1/bookmarks/${page.id}`, { coverUrl: "../img/c.png" });
     expect(rel.data.coverUrl).toBe("../img/c.png");
-    expect(rel.data.coverProxy).toBe(sys.ctx.images.path(`${base}/img/c.png`));
+    expect(rel.data.coverProxy).toBe(sys.ctx.images.path(`${base}/img/c.png`, COVER_IMAGE_WIDTH));
     const pr = await api("PATCH", `/v1/bookmarks/${page.id}`, { coverUrl: "//cdn.test/c.png" });
-    expect(pr.data.coverProxy).toBe(sys.ctx.images.path("http://cdn.test/c.png"));
+    expect(pr.data.coverProxy).toBe(
+      sys.ctx.images.path("http://cdn.test/c.png", COVER_IMAGE_WIDTH),
+    );
     for (const coverUrl of ["data:image/png;base64,iVBOR", null]) {
       const r = await api("PATCH", `/v1/bookmarks/${page.id}`, { coverUrl });
       expect(r.data.coverProxy).toBeNull();
