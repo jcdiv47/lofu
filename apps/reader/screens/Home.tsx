@@ -15,6 +15,7 @@ import { Button } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { EntryMenu } from "../components/ListControls";
 import { nativeScrollEdges, ScrollEdge } from "../components/native";
+import { PageList } from "../components/PageList";
 import { SearchField } from "../components/SearchField";
 import {
   BottomEdge,
@@ -53,6 +54,8 @@ import { filters, type Live, read, tint } from "./Sidebar";
 /** The top bar's height under the status bar: iOS 26's bar, or room for the app's round buttons. */
 const BAR = 54;
 const BUTTON = 46;
+/** A row's height. */
+const ROW = 52;
 
 /**
  * Names a new collection (the system's alert, with its text field) and
@@ -121,7 +124,8 @@ export function Home(props: {
   };
 
   const row = (
-    source: Source,
+    /** Reactive in a recycled row (the tags'), whose kind of source stays the same. */
+    of: Live<Source>,
     icon: IconName,
     /** A data color: the glyph's (a collection's own, once it has one). */
     color: Live<string>,
@@ -130,44 +134,45 @@ export function Home(props: {
     /** Reactive: rows are kept while the list around them changes (sorting, filtering). */
     last: Live<boolean>,
     testID?: string,
-  ) => (
+  ) => {
+    const source = () => read(of);
+    const kind = source().kind;
+    const held = kind === "collection" || kind === "tag";
     // A view, not a `Button`: a long press opens the row's menu where it was pressed.
-    <View
-      role="button"
-      accessibilityLabel={read(label)}
-      testID={testID}
-      onPress={() => props.onSelect(source)}
-      onLongPress={
-        source.kind === "collection" || source.kind === "tag"
-          ? (e) => {
-              feel.lift();
-              void showSourceMenu(source, e.pagePosition);
-            }
-          : undefined
-      }
-      onContextMenu={
-        source.kind === "collection" || source.kind === "tag"
-          ? (e) => void showSourceMenu(source, e.pagePosition)
-          : undefined
-      }
-      class={`h-[52px] flex-row items-center gap-3.5 pr-5 pl-4 active:bg-selected ${focusRing}`}
-    >
-      <Icon name={icon} size={22} color={read(color)} />
-      <Text class="flex-1 truncate text-ink" style={{ fontSize: 17 }}>
-        {read(label)}
-      </Text>
-      <Text class="text-ink-faint" style={{ fontSize: 17, fontVariant: ["tabular-nums"] }}>
-        {countFor(source) ? countFor(source).toLocaleString() : ""}
-      </Text>
-      <If when={!read(last)}>
-        {/* iOS's inset separator, from the label's leading edge. */}
-        <View
-          class="absolute right-0 bottom-0 bg-rule"
-          style={{ left: 52, height: 1 / pixelRatio() }}
-        />
-      </If>
-    </View>
-  );
+    return (
+      <View
+        role="button"
+        accessibilityLabel={read(label)}
+        testID={testID}
+        onPress={() => props.onSelect(source())}
+        onLongPress={
+          held
+            ? (e) => {
+                feel.lift();
+                void showSourceMenu(source(), e.pagePosition);
+              }
+            : undefined
+        }
+        onContextMenu={held ? (e) => void showSourceMenu(source(), e.pagePosition) : undefined}
+        class={`h-[52px] flex-row items-center gap-3.5 pr-5 pl-4 active:bg-selected ${focusRing}`}
+      >
+        <Icon name={icon} size={22} color={read(color)} />
+        <Text class="flex-1 truncate text-ink" style={{ fontSize: 17 }}>
+          {read(label)}
+        </Text>
+        <Text class="text-ink-faint" style={{ fontSize: 17, fontVariant: ["tabular-nums"] }}>
+          {countFor(source()) ? countFor(source()).toLocaleString() : ""}
+        </Text>
+        <If when={!read(last)}>
+          {/* iOS's inset separator, from the label's leading edge. */}
+          <View
+            class="absolute right-0 bottom-0 bg-rule"
+            style={{ left: 52, height: 1 / pixelRatio() }}
+          />
+        </If>
+      </View>
+    );
+  };
 
   const group = (children: JSX.Element) => (
     <View class="mx-4 overflow-hidden rounded-[24px] bg-card" style={{ borderCurve: "continuous" }}>
@@ -296,17 +301,17 @@ export function Home(props: {
         {label("Tags")}
         <If when={tagHits().length}>
           {group(
-            <Each of={tagHits()} key={(t) => t.name}>
+            <PageList each={tagHits()} id={(t) => t.name} size={ROW}>
               {(t, i) =>
                 row(
-                  { kind: "tag", name: t().name },
+                  () => ({ kind: "tag", name: t().name }),
                   "hash",
                   tint.tag,
                   () => `#${t().name}`,
                   () => i() === tagHits().length - 1,
                 )
               }
-            </Each>,
+            </PageList>,
           )}
         </If>
       </If>
@@ -316,6 +321,7 @@ export function Home(props: {
   return (
     <View class="flex-1 bg-paper">
       <Scroll
+        testID="sources"
         class="flex-1"
         keyboardDismissMode="on-drag"
         // A tap on a result opens it at once, instead of only hiding the keyboard.
@@ -430,17 +436,17 @@ export function Home(props: {
               {heading("tags", "Tags")}
               <If when={!isCollapsed("tags")}>
                 {group(
-                  <Each of={sortedTags()} key={(t) => t.name}>
+                  <PageList each={sortedTags()} id={(t) => t.name} size={ROW}>
                     {(t, i) =>
                       row(
-                        { kind: "tag", name: t().name },
+                        () => ({ kind: "tag", name: t().name }),
                         "hash",
                         tint.tag,
                         () => t().name,
                         () => i() === sortedTags().length - 1,
                       )
                     }
-                  </Each>,
+                  </PageList>,
                 )}
               </If>
             </If>

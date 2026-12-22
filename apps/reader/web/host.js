@@ -6,10 +6,31 @@
 // paper's colors here, one per appearance, as the app follows the system's.
 //
 // Headless tests run this module too, where there is no page: it does
-// nothing there. The app makes no `nsh/host` calls; `call` answers none.
+// nothing there. `call` answers the app's `lib/share.ts`.
 
 /** `theme.cssVars.*.paper` in nsh.json. */
 const PAPER = { light: "#f3ece0", dark: "#1b1915" };
+
+/** The page's share sheet: absent, or not for this page (`canShare`), means none. */
+const canShare = () => {
+  const nav = typeof navigator === "undefined" ? undefined : navigator;
+  return !!nav?.share && (nav.canShare?.({ text: "share" }) ?? true);
+};
+/** The app's functions, by name. */
+const functions = {
+  "lofu.share.available": canShare,
+  /** Whether it was shared: false when the sheet was closed. */
+  "lofu.share.show": async (content) => {
+    if (!canShare()) throw new Error("This browser has no share sheet for this page.");
+    try {
+      await navigator.share(content);
+      return true;
+    } catch (e) {
+      if (e?.name === "AbortError") return false;
+      throw e;
+    }
+  },
+};
 
 export function createHost() {
   if (typeof document !== "undefined") {
@@ -39,7 +60,8 @@ html { -webkit-tap-highlight-color: transparent; }
     head.appendChild(style);
   }
   return {
-    call(method) {
+    call(method, args) {
+      if (Object.hasOwn(functions, method)) return functions[method](args);
       throw new Error(`lofu's page answers no host call (${method})`);
     },
   };

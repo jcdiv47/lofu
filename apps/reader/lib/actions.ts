@@ -2,12 +2,12 @@ import { PopupMenu } from "lofu/native";
 import { Clipboard, openUrl, platform, signal } from "nsh";
 import { AlertDialog } from "nsh/base";
 import { isAvailable, Menu } from "nsh/desktop";
-import { Share } from "nsh-extra";
 import { promptText } from "../components/Prompt";
 import { api, type Bookmark } from "./api";
 import { feel } from "./haptics";
 import { glideNext } from "./motion";
 import { type OpenIn, prefs, sortedCollections } from "./prefs";
+import { share, shareAvailable } from "./share";
 import { opensAsPage } from "./sites";
 import {
   collectionName,
@@ -127,12 +127,12 @@ export function openBookmark(b: Bookmark, how: OpenIn = prefs().openIn) {
 export type At = { x: number; y: number };
 
 /**
- * Whether there is a share sheet (nsh's `Share`, `"share"` in `nsh.json`):
+ * Whether there is a share sheet (`lib/share.ts`, `"share"` in `nsh.json`):
  * iOS, Android, macOS and browsers with `navigator.share`. Elsewhere the
- * menus offer *Copy link* only. Known once `Share.available()` answers.
+ * menus offer *Copy link* only. Known once `shareAvailable()` answers.
  */
 export const canShare = signal(false);
-void Share.available().then(
+void shareAvailable().then(
   (yes) => canShare.set(yes),
   () => canShare.set(false),
 );
@@ -143,7 +143,7 @@ void Share.available().then(
  * view); where it can't, the link goes on the clipboard.
  */
 export function shareBookmark(b: Bookmark) {
-  void Share.show({ url: b.url, title: b.title || null }).catch(
+  void share({ url: b.url, title: b.title || undefined }).catch(
     () => void Clipboard.writeText(b.url),
   );
 }

@@ -1,6 +1,7 @@
 import type { TouchProps, ViewStyle } from "nsh";
 import { cleanup, effect, PanResponder, reduceMotion, Scroll, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
+import { PageList } from "../components/PageList";
 import { focusRing, Icon, type IconName, SyncStatus, syncStatus } from "../components/ui";
 import { newCollectionPrompt, showSourceMenu } from "../lib/actions";
 import { fonts, glyphColors, look } from "../lib/look";
@@ -79,7 +80,8 @@ const ROW = 31;
 export function Sources(props: { selected: () => Source | null; onSelect: (s: Source) => void }) {
   // On glass, selection and hover darken what's behind instead of covering it.
   const row = (
-    source: Source,
+    /** Reactive in a recycled row (the tags'), whose kind of source stays the same. */
+    of: Live<Source>,
     icon: IconName,
     /** Reactive where it can change in place: a collection renamed. */
     label: Live<string>,
@@ -89,9 +91,11 @@ export function Sources(props: { selected: () => Source | null; onSelect: (s: So
     /** A collection's row while it can be dragged: its touch handlers and how it's drawn mid-drag. */
     drag?: { handlers: TouchProps; style: () => ViewStyle | undefined },
   ) => {
+    const source = () => read(of);
+    const kind = source().kind;
     const active = () => {
       const s = props.selected();
-      return !!s && sameSource(s, source);
+      return !!s && sameSource(s, source());
     };
     return (
       <View
@@ -99,11 +103,11 @@ export function Sources(props: { selected: () => Source | null; onSelect: (s: So
         accessibilityLabel={read(label)}
         accessibilityState={{ selected: active() }}
         testID={testID}
-        onPress={() => props.onSelect(source)}
+        onPress={() => props.onSelect(source())}
         onContextMenu={
-          source.kind === "collection" || source.kind === "tag"
+          kind === "collection" || kind === "tag"
             ? (e) =>
-                void showSourceMenu(source, e.pagePosition, () => {
+                void showSourceMenu(source(), e.pagePosition, () => {
                   if (active()) props.onSelect({ kind: "all" });
                 })
             : undefined
@@ -125,7 +129,7 @@ export function Sources(props: { selected: () => Source | null; onSelect: (s: So
           {read(label)}
         </Text>
         <Text class="text-ink-faint" style={{ fontSize: 11, fontVariant: ["tabular-nums"] }}>
-          {countFor(source) ? countFor(source).toLocaleString() : ""}
+          {countFor(source()) ? countFor(source()).toLocaleString() : ""}
         </Text>
       </View>
     );
@@ -232,7 +236,7 @@ export function Sources(props: { selected: () => Source | null; onSelect: (s: So
 
   return (
     <View class="flex-1">
-      <Scroll class="flex-1" contentClass="pb-4">
+      <Scroll testID="sources" class="flex-1" contentClass="pb-4">
         <View class="gap-px px-2">
           {row({ kind: "all" }, "all", "All Bookmarks", "source-all", tint.library)}
           {row({ kind: "unsorted" }, "inbox", "Unsorted", "source-unsorted", tint.trash)}
@@ -301,18 +305,18 @@ export function Sources(props: { selected: () => Source | null; onSelect: (s: So
           <If when={sortedTags().length}>
             {heading("tags", "Tags")}
             <If when={!isCollapsed("tags")}>
-              <View class="gap-px px-2">
-                <Each of={sortedTags()} key={(t) => t.name}>
+              <View class="px-2">
+                <PageList each={sortedTags()} id={(t) => t.name} size={ROW - 1} gap={1}>
                   {(t) =>
                     row(
-                      { kind: "tag", name: t().name },
+                      () => ({ kind: "tag", name: t().name }),
                       "hash",
                       () => t().name,
                       undefined,
                       tint.tag,
                     )
                   }
-                </Each>
+                </PageList>
               </View>
             </If>
           </If>
@@ -370,6 +374,7 @@ function SyncFoot() {
 
 /** The wordmark, as on the extension's card. */
 export function Wordmark(props: { size?: number }) {
+  void import("../lib/italics");
   return (
     <Text
       class="text-ink"

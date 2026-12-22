@@ -21,6 +21,7 @@ import { createNavStack, Dialog, NavPage, NavStack } from "nsh/base";
 import { isAvailable, Menu, titleBar, Window } from "nsh/desktop";
 import { AddBookmark } from "./components/AddBookmark";
 import { EditBookmark } from "./components/EditBookmark";
+import { later } from "./components/Later";
 import { PromptHost, prompting } from "./components/Prompt";
 import { PhoneSheet } from "./components/Sheet";
 import { GlassTint, RoundGlassButton } from "./components/ui";
@@ -45,13 +46,20 @@ import { loadSettings, shareLogin } from "./lib/api";
 import { fonts, glass, hasGlass, look } from "./lib/look";
 import { prefs, setPrefs } from "./lib/prefs";
 import { screen } from "./lib/session";
-import { bookmark as current, reset, type Source, sourceTitle, start, sync } from "./lib/store";
+import {
+  bookmark as current,
+  loaded,
+  reset,
+  type Source,
+  sourceTitle,
+  start,
+  sync,
+} from "./lib/store";
 import { SWIPE_STACK, useSwipeBack } from "./lib/swipe";
 import { contentLeft, nativeToolbar, toolbarBlocked, toolbarLead } from "./lib/toolbar";
 import { Browser } from "./screens/Browser";
 import { Home } from "./screens/Home";
 import { Library } from "./screens/Library";
-import { Reader } from "./screens/Reader";
 import {
   Connect,
   PhoneSettings,
@@ -60,6 +68,11 @@ import {
   tabTitle,
 } from "./screens/Settings";
 import { Sources } from "./screens/Sidebar";
+
+/** The article: with the editor it's drawn in, much the largest screen. */
+const { Later: Reader, preload: preloadReader } = later(() =>
+  import("./screens/Reader").then((m) => m.Reader),
+);
 
 type Route =
   | { name: "sources" }
@@ -147,11 +160,19 @@ function App() {
       if (s.server && s.token) {
         // Logins from before the share extension reach it this way.
         shareLogin(s);
-        ready.set("app");
+        // Before the app shows, which syncs: that waits for what's on the device.
         void start();
+        ready.set("app");
       } else ready.set("settings");
     })
     .catch(() => ready.set("settings"));
+
+  // Once the library has settled, so that opening an article doesn't wait for it.
+  effect(() => {
+    if (!loaded()) return;
+    const timer = setTimeout(preloadReader, 1000);
+    cleanup(() => clearTimeout(timer));
+  });
 
   // Catch up whenever the app comes back to the front (a browser tab too).
   effect(() => {
@@ -165,8 +186,9 @@ function App() {
 
   const onConnected = async () => {
     await reset();
+    const started = start();
     ready.set("app");
-    await start();
+    await started;
   };
 
   return (

@@ -77,15 +77,19 @@ const decodeEntities = (s: string) => s.replace(/&(amp|lt|gt|quot|#39);/g, (_, e
 /**
  * Excerpts saved before the server cleaned them can hold Markdown links and
  * escapes (`[\[email protected\]](…)`) and footnote markers (`frequently[^1]`);
- * show their text.
+ * show their text. Most hold none, and every launch goes over the whole
+ * library: they're only looked at for a bracket or a backslash, which each
+ * of the Markdown's patterns needs.
  */
 export function plainExcerpt(s: string | null): string | null {
   if (!s) return s;
-  return s
-    .replace(/\[\^[^\]\s]+\]:?/g, "")
-    .replace(/!\[(?:\\.|[^\]\\])*]\([^)]*\)/g, " ")
-    .replace(/\[((?:\\.|[^\]\\])*)]\([^)]*\)/g, "$1")
-    .replace(/\\([\\`*_{}[\]()#+\-.!|<>])/g, "$1")
-    .replace(/\s+/g, " ")
-    .trim();
+  const text =
+    s.includes("[") || s.includes("\\")
+      ? s
+          .replace(/\[\^[^\]\s]+\]:?/g, "")
+          .replace(/!\[(?:\\.|[^\]\\])*]\([^)]*\)/g, " ")
+          .replace(/\[((?:\\.|[^\]\\])*)]\([^)]*\)/g, "$1")
+          .replace(/\\([\\`*_{}[\]()#+\-.!|<>])/g, "$1")
+      : s;
+  return (/ {2}|[^\S ]/.test(text) ? text.replace(/\s+/g, " ") : text).trim();
 }

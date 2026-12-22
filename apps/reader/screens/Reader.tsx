@@ -96,6 +96,7 @@ import { nativeEditMenu, useEditMenuItem } from "../lib/editMenu";
 import { isFootnoteNumber, numberFootnotes, raiseFootnotes } from "../lib/footnotes";
 import { readingTime, shortDate } from "../lib/format";
 import { feel } from "../lib/haptics";
+import "../lib/italics";
 import { fonts, glass, glyphColors, highlightClass, look } from "../lib/look";
 import {
   depthTitle,
