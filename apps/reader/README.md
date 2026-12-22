@@ -56,6 +56,13 @@ LOFU_URL=… LOFU_TOKEN=… bun e2e/apps/run.ts ios [light|dark]       # the boo
 
 It signs in, searches, opens a collection and an article, and writes `e2e/screens/<platform>-<scheme>-*.png`. Look at them: layout regressions don't fail assertions.
 
+How long things take over a library of 3,000 bookmarks and 300 tags (`e2e/perf`); `Work.test.tsx` holds what must not come back (rows no one sees, the library asked for again at each launch):
+
+```sh
+bun e2e/perf/run.ts [ios]                     # headless, or on the booted simulator
+nsh package App.tsx --target web && bun e2e/perf/web.ts   # the packaged site in Chrome, slowed to a phone's
+```
+
 ## Verified by hand
 
 Checked with real input, beyond what `nsh test` shows: long and CJK articles, selecting, highlighting and removing a highlight, and highlights saved without context, on the web; signing in, the library, search, an article, light and dark mode and native back on macOS and iOS (`e2e/apps`).

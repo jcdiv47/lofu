@@ -1,10 +1,7 @@
 import { colorScheme, platform } from "nsh";
 import serifBold from "../assets/fonts/SourceSerif4-Bold.ttf";
-import "../assets/fonts/SourceSerif4-BoldIt.ttf";
-import "../assets/fonts/SourceSerif4-It.ttf";
 import "../assets/fonts/SourceSerif4-Regular.ttf";
 import "../assets/fonts/SourceSerif4-Semibold.ttf";
-import "../assets/fonts/SourceSerif4-SemiboldIt.ttf";
 
 /**
  * The catalog-card palette shared with the browser extension: warm paper,
@@ -161,8 +158,9 @@ export const look = () => (colorScheme() === "dark" ? dark : light);
 /**
  * The system font for the interface. Source Serif 4 (bundled, OFL: its
  * license is beside it in `assets/fonts`) for reading, the wordmark and the
- * display type: large titles and bookmark titles. Its six faces register
- * before the first frame; PingFang SC sets the Chinese it has no glyphs for.
+ * display type: large titles and bookmark titles. Its upright faces register
+ * before the first frame, the italics with what has them (`italics.ts`);
+ * PingFang SC sets the Chinese it has no glyphs for.
  */
 export const fonts = {
   ui: undefined,

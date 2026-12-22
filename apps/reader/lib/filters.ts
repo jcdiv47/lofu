@@ -79,23 +79,30 @@ export const isFiltered = (f: ListFilter) =>
 /** Minutes east of UTC: `created:` days are this device's. */
 const tz = () => -new Date().getTimezoneOffset();
 
-/** Whether `createdAt` falls within a `created:` date (one that doesn't parse leaves everything). */
-const savedWithin = (created: string, createdAt: string) => {
+/** Whether a time falls within a `created:` date (one that doesn't parse leaves everything). */
+const within = (created: string): ((createdAt: string) => boolean) => {
   const d = parseDate(created);
-  if (!d) return true;
-  const at = Date.parse(createdAt);
+  if (!d) return () => true;
   const r = dateRange(d, tz());
-  return (r.from === undefined || at >= r.from) && (r.to === undefined || at < r.to);
+  return (createdAt) => {
+    const at = Date.parse(createdAt);
+    return (r.from === undefined || at >= r.from) && (r.to === undefined || at < r.to);
+  };
 };
 
-export const meets = (f: ListFilter, b: Bookmark) =>
-  (f.type === null || b.type === f.type) &&
-  f.toggles.every((t) => passes[t](b)) &&
-  f.tags.every((t) => b.tags.includes(t)) &&
-  (f.created === null || savedWithin(f.created, b.createdAt));
+/** Whether a bookmark meets the filter, its date read once for a whole list. */
+export const meeting = (f: ListFilter): ((b: Bookmark) => boolean) => {
+  const saved = f.created === null ? null : within(f.created);
+  return (b) =>
+    (f.type === null || b.type === f.type) &&
+    f.toggles.every((t) => passes[t](b)) &&
+    f.tags.every((t) => b.tags.includes(t)) &&
+    (saved === null || saved(b.createdAt));
+};
+export const meets = (f: ListFilter, b: Bookmark) => meeting(f)(b);
 
 export const applyFilter = (f: ListFilter, list: Bookmark[]) =>
-  isFiltered(f) ? list.filter((b) => meets(f, b)) : list;
+  isFiltered(f) ? list.filter(meeting(f)) : list;
 
 const quoted = (s: string) => (/\s/.test(s) ? `"${s}"` : s);
 
@@ -151,17 +158,25 @@ export const without = (f: ListFilter, key: string): ListFilter => {
   return { ...f, toggles: f.toggles.filter((t) => t !== key) };
 };
 
-/** How many of `list` each choice would leave, within what the rest of the filter leaves. */
+/**
+ * How many of `list` each choice (a toggle, a kind of page, a tag) would
+ * leave, within what the rest of the filter leaves: in one pass, as the
+ * search box asks for them all at every key.
+ */
 export function filterCounts(f: ListFilter, list: Bookmark[]) {
-  const toggles = new Map<Toggle, number>();
+  const toggles = new Map<Toggle, number>(toggleChoices.map((c) => [c.value, 0]));
   const types = new Map<BookmarkType, number>();
-  for (const c of toggleChoices) {
-    const withIt = { ...f, toggles: [...f.toggles.filter((t) => t !== c.value), c.value] };
-    toggles.set(c.value, list.filter((b) => meets(withIt, b)).length);
+  const tags = new Map<string, number>();
+  const rest = meeting({ ...f, type: null });
+  for (const b of list) {
+    if (!rest(b)) continue;
+    types.set(b.type, (types.get(b.type) ?? 0) + 1);
+    if (f.type !== null && b.type !== f.type) continue;
+    for (const c of toggleChoices)
+      if (passes[c.value](b)) toggles.set(c.value, (toggles.get(c.value) ?? 0) + 1);
+    for (const t of b.tags) tags.set(t, (tags.get(t) ?? 0) + 1);
   }
-  const rest = { ...f, type: null };
-  for (const b of list) if (meets(rest, b)) types.set(b.type, (types.get(b.type) ?? 0) + 1);
-  return { toggles, types };
+  return { toggles, types, tags };
 }
 
 // ---------------------------------------------------------------------------

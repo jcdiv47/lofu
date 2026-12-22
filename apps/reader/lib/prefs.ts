@@ -153,8 +153,18 @@ export const displayTitle = (b: Bookmark) => b.title || b.url.replace(/^https?:\
 const site = (b: Bookmark) => b.domain.replace(/^www\./, "");
 const newestFirst = (a: Bookmark, b: Bookmark) =>
   a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0;
-/** Names in the reader's order, case aside (the runtime has no `Intl.Collator`). */
-const compare = (a: string, b: string) => a.toLowerCase().localeCompare(b.toLowerCase());
+/**
+ * `list` by a name of each, case aside (the runtime has no `Intl.Collator`),
+ * `k` 1 or -1 for the way. The names are made once each, not at every
+ * comparison: a list sorted so is sorted again whenever a bookmark changes.
+ */
+const byName = (list: readonly Bookmark[], name: (b: Bookmark) => string, k: number) =>
+  list
+    .map((b) => ({ b, name: name(b).toLowerCase() }))
+    .sort(
+      (x, y) => (x.name === y.name ? 0 : k * x.name.localeCompare(y.name)) || newestFirst(x.b, y.b),
+    )
+    .map((x) => x.b);
 
 /** A bookmark's place in the manual order (servers before it sent none: the same start). */
 export const manualKey = (b: Bookmark) => b.sort ?? -Date.parse(b.createdAt);
@@ -167,25 +177,20 @@ export function sortBookmarks(list: readonly Bookmark[], sort: BookmarkSort): Bo
   switch (sort) {
     case "manual":
       // Ties (saved in the same millisecond) in one order on every device.
-      return [...list].sort(
-        (a, b) => manualKey(a) - manualKey(b) || newestFirst(a, b) || (a.id < b.id ? -1 : 1),
-      );
+      return list
+        .map((b) => ({ b, at: manualKey(b) }))
+        .sort((x, y) => x.at - y.at || newestFirst(x.b, y.b) || (x.b.id < y.b.id ? -1 : 1))
+        .map((x) => x.b);
     case "date-desc":
       return [...list].sort(newestFirst);
     case "date-asc":
       return [...list].sort((a, b) => newestFirst(b, a));
     case "name-asc":
-    case "name-desc": {
-      const k = sort === "name-asc" ? 1 : -1;
-      return [...list].sort(
-        (a, b) => k * compare(displayTitle(a), displayTitle(b)) || newestFirst(a, b),
-      );
-    }
+    case "name-desc":
+      return byName(list, displayTitle, sort === "name-asc" ? 1 : -1);
     case "site-asc":
-    case "site-desc": {
-      const k = sort === "site-asc" ? 1 : -1;
-      return [...list].sort((a, b) => k * compare(site(a), site(b)) || newestFirst(a, b));
-    }
+    case "site-desc":
+      return byName(list, site, sort === "site-asc" ? 1 : -1);
   }
 }
 

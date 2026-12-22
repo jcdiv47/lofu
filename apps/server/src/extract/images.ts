@@ -145,13 +145,20 @@ const failure = (message: string, status: number) =>
  */
 export const ARTICLE_IMAGE_WIDTH = 1360;
 /**
+ * The width covers are served at: about twice the widest a card is by
+ * default, and enough for a phone's one-column cards. As pages have them
+ * they're often 2,000 pixels and more, which an app decodes whole for a
+ * thumbnail of 64 points.
+ */
+export const COVER_IMAGE_WIDTH = 800;
+/**
  * Bumped when what `/img` serves at a width changes, so caches (the proxy's
  * own, and apps' offline copies, kept by URL) take the new one: 2 turns
  * heavy animated GIFs into stills.
  */
 const IMAGE_VARIANT = 2;
 /** The widths `/img` resizes to; anything else is refused, so the variants a URL can have stay few. */
-const IMAGE_WIDTHS: readonly number[] = [ARTICLE_IMAGE_WIDTH];
+const IMAGE_WIDTHS: readonly number[] = [ARTICLE_IMAGE_WIDTH, COVER_IMAGE_WIDTH];
 /** Formats resized (static ones `Bun.Image` decodes everywhere; a GIF may be animated). */
 const RESIZABLE = new Set(["image/jpeg", "image/png", "image/webp"]);
 /** A bigger canvas isn't decoded (a pixel buffer of ~240 MB). */
@@ -323,7 +330,7 @@ export class ImageProxy {
     } catch {
       return null;
     }
-    return this.path(url);
+    return this.path(url, COVER_IMAGE_WIDTH);
   }
 
   verify(sig: string, url: string): boolean {

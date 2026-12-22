@@ -11,10 +11,11 @@ import {
 import type { IconName } from "../components/ui";
 import type { Bookmark } from "./api";
 import {
+  applyFilter,
+  filterCounts,
   filterParts,
   type ListFilter,
   lift,
-  meets,
   NO_FILTER,
   type Toggle,
   toggleChoices,
@@ -237,12 +238,12 @@ const TYPES_SHOWN = 3;
 /** The tags *Filter* offers, the most used first (and the ones picked). */
 const TAGS_SHOWN = 5;
 
-/** How many of `base` a filter leaves. */
-const leaves = (base: Bookmark[], f: ListFilter) => base.filter((b) => meets(f, b)).length;
+type Counts = ReturnType<typeof filterCounts>;
 
 /** A row that turns a filter on (with how many it'd leave) or, checked, off. */
 function filterRow(
-  input: SuggestInput,
+  /** How many bookmarks are left with it on. */
+  count: number,
   o: {
     key: string;
     icon?: IconName;
@@ -255,7 +256,6 @@ function filterRow(
     strip?: boolean;
   },
 ): SuggestRow & { count: number } {
-  const count = leaves(input.base, o.with);
   return {
     key: o.key,
     icon: o.icon,
@@ -268,9 +268,9 @@ function filterRow(
   };
 }
 
-const typeRow = (input: SuggestInput, t: BookmarkType, strip = false) => {
+const typeRow = (input: SuggestInput, counts: Counts, t: BookmarkType, strip = false) => {
   const f = input.filter;
-  return filterRow(input, {
+  return filterRow(counts.types.get(t) ?? 0, {
     key: `type:${t}`,
     icon: TYPE_ICONS[t],
     label: typeTitles[t] ?? t,
@@ -281,10 +281,10 @@ const typeRow = (input: SuggestInput, t: BookmarkType, strip = false) => {
   });
 };
 
-const tagRow = (input: SuggestInput, t: string, strip = false) => {
+const tagRow = (input: SuggestInput, counts: Counts, t: string, strip = false) => {
   const f = input.filter;
   const on = f.tags.includes(t);
-  return filterRow(input, {
+  return filterRow(counts.tags.get(t) ?? 0, {
     key: `tag:${t}`,
     label: `#${t}`,
     on,
@@ -304,6 +304,7 @@ const tagRow = (input: SuggestInput, t: string, strip = false) => {
  */
 export function filterRows(input: SuggestInput, now = input.now ?? new Date()): SuggestRow[] {
   const { base, filter: f } = input;
+  const counts = filterCounts(f, base);
   const types = new Map<BookmarkType, number>();
   for (const b of base) types.set(b.type, (types.get(b.type) ?? 0) + 1);
   const shownTypes = [...types.entries()]
@@ -319,10 +320,10 @@ export function filterRows(input: SuggestInput, now = input.now ?? new Date()): 
     .map(([t]) => t);
   for (const t of f.tags) if (!tags.includes(t)) tags.push(t);
   const rows = [
-    ...shownTypes.map((t) => typeRow(input, t)),
+    ...shownTypes.map((t) => typeRow(input, counts, t)),
     ...toggleChoices.map((c) => {
       const on = f.toggles.includes(c.value);
-      return filterRow(input, {
+      return filterRow(counts.toggles.get(c.value) ?? 0, {
         key: c.value,
         ...TOGGLE_ICONS[c.value],
         label: c.label,
@@ -331,7 +332,7 @@ export function filterRows(input: SuggestInput, now = input.now ?? new Date()): 
         without: on ? toggled(f, c.value) : f,
       });
     }),
-    filterRow(input, {
+    filterRow(applyFilter({ ...f, created: year }, base).length, {
       key: "created",
       icon: "calendar",
       label: "Saved this year",
@@ -339,7 +340,7 @@ export function filterRows(input: SuggestInput, now = input.now ?? new Date()): 
       with: { ...f, created: year },
       without: { ...f, created: null },
     }),
-    ...tags.map((t) => tagRow(input, t)),
+    ...tags.map((t) => tagRow(input, counts, t)),
   ];
   return rows.filter((r) => r.checked || r.count > 0).map(({ count: _, ...r }) => r);
 }
@@ -368,10 +369,10 @@ const quoted = (s: string) => (/\s/.test(s) ? `"${s}"` : s);
 export function suggestions(input: SuggestInput): SuggestSection[] {
   const now = input.now ?? new Date();
   const tok = typing(input.query);
-  const filter: SuggestSection = { title: "Filter", rows: filterRows(input, now) };
+  const filter = (): SuggestSection => ({ title: "Filter", rows: filterRows(input, now) });
   if (input.mode === "narrow") {
     const words = wordRows(input);
-    return words.length ? [filter, { title: "Match the words", rows: words }] : [filter];
+    return words.length ? [filter(), { title: "Match the words", rows: words }] : [filter()];
   }
   if (!tok) {
     // The empty box: recent searches, then the filter.
@@ -379,7 +380,7 @@ export function suggestions(input: SuggestInput): SuggestSection[] {
       !input.query.trim() && input.recent.length
         ? [{ title: "Recent", rows: recentRows(input.recent.slice(0, RECENT_SHOWN), now) }]
         : [];
-    return [...recent, filter];
+    return [...recent, filter()];
   }
 
   const raw = tok.raw;
@@ -404,17 +405,18 @@ export function suggestions(input: SuggestInput): SuggestSection[] {
           a[0].localeCompare(b[0]),
       )
       .slice(0, 50);
+    const left = neg ? null : filterCounts(input.filter, input.base);
     // `-#tag` leaves a tag out: the filter only holds tags that are in, so it stays words.
     const rows = matching.map(
       ([t, n]): SuggestRow =>
-        neg
+        !left
           ? {
               key: `tag:${t}`,
               label: `Without #${t}`,
               detail: String(n),
               action: { kind: "replace", text: `-#${quoted(t)}`, commit: true },
             }
-          : tagRow(input, t, true),
+          : tagRow(input, left, t, true),
     );
     return withRecent({ title: "Tags", rows });
   }
@@ -423,6 +425,7 @@ export function suggestions(input: SuggestInput): SuggestSection[] {
     const value = lower.slice(5);
     const counts = new Map<BookmarkType, number>();
     for (const b of input.base) counts.set(b.type, (counts.get(b.type) ?? 0) + 1);
+    const left = filterCounts(input.filter, input.base);
     const rows = [...counts.entries()]
       .filter(([t]) => t.startsWith(value) || typeTitles[t].toLowerCase().startsWith(value))
       .sort((a, b) => b[1] - a[1])
@@ -436,7 +439,7 @@ export function suggestions(input: SuggestInput): SuggestSection[] {
                 detail: String(n),
                 action: { kind: "replace", text: `-type:${t}`, commit: true },
               }
-            : typeRow(input, t, true),
+            : typeRow(input, left, t, true),
       );
     return withRecent({ title: "Kind of page", rows });
   }
@@ -506,14 +509,15 @@ export function suggestions(input: SuggestInput): SuggestSection[] {
           action: { kind: "source", source: { kind: "collection", id: c.id } },
         }))
     : [];
-  const tags: SuggestRow[] =
+  const named =
     isWord && !neg
       ? [...tagCounts(input.base).entries()]
           .filter(([t]) => t.includes(word))
           .sort((a, b) => b[1] - a[1])
           .slice(0, 5)
-          .map(([t]) => tagRow(input, t, true))
       : [];
+  const left = named.length ? filterCounts(input.filter, input.base) : null;
+  const tags = left ? named.map(([t]) => tagRow(input, left, t, true)) : [];
   return [
     { rows: [search] },
     ...(collections.length || tags.length ? [{ rows: [...collections, ...tags] }] : []),

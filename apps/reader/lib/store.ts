@@ -227,6 +227,14 @@ const cover = (b: Bookmark): string | null => {
   if (b.coverProxy && server) return `${normalizeServer(server)}${b.coverProxy}`;
   return absolute(b.coverUrl, b.url);
 };
+/** Whether a cover through the proxy comes resized (servers before it send the picture as it is). */
+const isSized = (cover: string | null | undefined) => !!cover && /[?&]w=\d/.test(cover);
+const hasUnsizedCovers = () => {
+  for (const b of byId().values()) if (b.coverProxy && !isSized(b.coverProxy)) return true;
+  return false;
+};
+/** The mirror's covers were asked for again (once a launch at most). */
+let resized = false;
 const normalize = (b: Bookmark): Bookmark => ({
   ...b,
   excerpt: plainExcerpt(b.excerpt),
@@ -416,9 +424,15 @@ function apply(page: {
   });
 }
 
+/**
+ * The mirror has what the snapshot on the device doesn't. Writing it goes
+ * over the whole library, and most syncs bring nothing: those leave it be.
+ */
+let unsaved = true;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 function persist() {
   if (persistTimer) clearTimeout(persistTimer);
+  unsaved = false;
   persistTimer = setTimeout(() => {
     persistTimer = null;
     const snapshot = JSON.stringify({
@@ -432,13 +446,32 @@ function persist() {
     // A file on the device; on the web, Storage (5 MB): a library too
     // large for it just syncs from scratch.
     void writeText(SNAPSHOT_KEY, snapshot).then((ok) => {
-      if (!ok) void removeText(SNAPSHOT_KEY);
+      if (ok) return;
+      unsaved = true;
+      void removeText(SNAPSHOT_KEY);
     });
   }, 1000);
 }
 
+/**
+ * The snapshot being read, as the app starts: a sync waits for it, or it
+ * would ask for everything from the start, not what changed since.
+ */
+let restoring: Promise<void> = Promise.resolve();
+
 /** Shows the last snapshot at once, then catches up with the server. */
 export async function start() {
+  restoring = restore();
+  await sync();
+  for (const key of OLD_SNAPSHOTS) {
+    await Storage.removeItem(key).catch(() => {});
+    await removeText(key);
+  }
+}
+
+async function restore() {
+  // Read while the rest is: it's what the first screen waits for.
+  const snapshot = readText(SNAPSHOT_KEY);
   const last = Number(await Storage.getItem(LAST_SYNC_KEY).catch(() => null));
   if (last > 0) lastSynced.set(last);
   try {
@@ -447,12 +480,8 @@ export async function start() {
   } catch {
     outbox.set([]);
   }
-  for (const key of OLD_SNAPSHOTS) {
-    await Storage.removeItem(key).catch(() => {});
-    await removeText(key);
-  }
   try {
-    const raw = await readText(SNAPSHOT_KEY);
+    const raw = await snapshot;
     const snap = raw ? JSON.parse(raw) : null;
     if (snap && snap.server !== snapshotServer()) {
       await removeText(SNAPSHOT_KEY);
@@ -461,12 +490,12 @@ export async function start() {
       apply(snap);
       cursor = snap.cursor ?? 0;
       generation = snap.generation ?? null;
+      unsaved = false;
       if (byId().size) loaded.set(true);
     }
   } catch {
     await removeText(SNAPSHOT_KEY);
   }
-  await sync();
 }
 
 let inflight: Promise<void> | null = null;
@@ -477,6 +506,8 @@ export function sync(): Promise<void> {
   inflight = (async () => {
     syncing.set(true);
     try {
+      await restoring;
+      if (outbox().length) unsaved = true;
       await flush();
       for (;;) {
         const since = cursor;
@@ -484,6 +515,7 @@ export function sync(): Promise<void> {
         if (page.generation && page.generation !== generation) {
           const replaced = generation !== null;
           generation = page.generation;
+          unsaved = true;
           if (replaced) {
             // Another database: what the mirror holds may be gone from it,
             // and a cursor into the old one means nothing. Start over.
@@ -491,12 +523,23 @@ export function sync(): Promise<void> {
             if (since !== 0) continue;
           }
         }
+        const sized = !resized && page.bookmarks.some((b) => isSized(b.coverProxy));
+        if (sized && hasUnsizedCovers()) {
+          // The server resizes covers now, and the mirror's are from before:
+          // everything once more, over what it holds.
+          resized = true;
+          cursor = 0;
+          if (since !== 0) continue;
+        }
+        const { bookmarks: b, collections: c, highlights: h } = page;
+        if (page.cursor !== cursor || b.length || c.length || h.length) unsaved = true;
         apply(page);
         cursor = page.cursor;
         if (!page.hasMore) break;
       }
       // Changes the server refused: read back what it has.
       for (const id of [...refusedIds]) {
+        unsaved = true;
         refusedIds.delete(id);
         try {
           const b = await api.bookmark(id);
@@ -517,7 +560,7 @@ export function sync(): Promise<void> {
       syncError.set("");
       lastSynced.set(Date.now());
       void Storage.setItem(LAST_SYNC_KEY, String(lastSynced())).catch(() => {});
-      persist();
+      if (unsaved) persist();
       // Newest first, as the library lists them.
       void prefetchArticles(bookmarks());
     } catch (e) {
@@ -544,6 +587,7 @@ export const lastSynced = signal<number | null>(null);
 
 /** Empties the synced copy of the library (not the outbox, nor saved articles). */
 function clearMirror() {
+  unsaved = true;
   highlightOwner.clear();
   cursor = 0;
   batch(() => {
