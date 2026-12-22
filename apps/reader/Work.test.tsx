@@ -65,6 +65,20 @@ for (const [name, options, height] of [
   });
 }
 
+test("deleting the tag that's open goes to All Bookmarks, though its row's cell shows another by then", async () => {
+  const app = await open("./App.tsx", {
+    ...mac,
+    storage: signedIn,
+    network: { ...tagged, [`DELETE ${S}/v1/tags/*`]: { body: { updated: 1 } } },
+  });
+  await app.press(`text:${tag(1)}`);
+  await app.waitUntil(() => app.shows("text:Article b1") && !app.shows("text:Article b0"));
+  app.onDialog(() => "Delete");
+  await app.rightClick(`text:${tag(1)}`);
+  await app.chooseMenuItem("Delete Tag…");
+  await app.waitFor("text:Article b0");
+});
+
 /** The device's files, in memory: what's written to the snapshot. */
 const files = (snapshot: string | null = null) => {
   const written: { cursor: number; bookmarks: { id: string; coverUrl: string | null }[] }[] = [];

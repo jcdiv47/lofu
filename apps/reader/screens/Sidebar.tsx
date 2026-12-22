@@ -106,10 +106,14 @@ export function Sources(props: { selected: () => Source | null; onSelect: (s: So
         onPress={() => props.onSelect(source())}
         onContextMenu={
           kind === "collection" || kind === "tag"
-            ? (e) =>
-                void showSourceMenu(source(), e.pagePosition, () => {
-                  if (active()) props.onSelect({ kind: "all" });
-                })
+            ? (e) => {
+                // By the time it's gone, a recycled row shows another.
+                const target = source();
+                void showSourceMenu(target, e.pagePosition, () => {
+                  const s = props.selected();
+                  if (s && sameSource(s, target)) props.onSelect({ kind: "all" });
+                });
+              }
             : undefined
         }
         {...(drag?.handlers ?? {})}
