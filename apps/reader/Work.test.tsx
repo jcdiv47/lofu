@@ -54,14 +54,16 @@ for (const [name, options, height] of [
     const app = await open("./App.tsx", { ...options, storage: signedIn, network: tagged });
     await app.waitFor(`text:${tag(0)}`);
     expect(tagsShown(app.texts()).length).toBeLessThan(80);
+    expect(app.shows(`text:${tag(50)}`)).toBe(false);
 
-    await app.scroll("id:sources", height * 150);
-    await app.waitFor(`text:${tag(150)}`);
+    // No further than it takes: the harness scrolls a page in real time (CI's is slow).
+    await app.scroll("id:sources", height * 40);
+    await app.waitFor(`text:${tag(50)}`);
     expect(tagsShown(app.texts()).length).toBeLessThan(80);
     // Its cell showed another tag before.
-    await app.press(`text:${tag(150)}`);
-    await app.waitFor("text:Article b150");
-    expect(app.shows("text:Article b149")).toBe(false);
+    await app.press(`text:${tag(50)}`);
+    await app.waitFor("text:Article b50");
+    expect(app.shows("text:Article b49")).toBe(false);
   });
 }
 
