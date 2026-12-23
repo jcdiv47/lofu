@@ -14,6 +14,7 @@
 # $LOFU_PROD_DIR holds:
 #   .env          yours: MEILI_MASTER_KEY, LOFU_DATA, ports, LOFU_BACKUP_COPY_TO
 #   compose.yaml  docker/compose.yaml as of the deployed commit
+#   compose.web.yaml  the web app, likewise
 #   compose.tailscale.yaml  the Tailscale sidecar, likewise (when TS_HOSTNAME is set)
 #   release.env   the deployed image (LOFU_IMAGE, LOFU_TAG, LOFU_COMMIT)
 #   previous.env  the release before it and the backup taken first (for rollback)
@@ -25,6 +26,7 @@ repo=$(git -C "$here" rev-parse --show-toplevel)
 dir=${LOFU_PROD_DIR:-$HOME/lofu-prod}
 project=lofu-prod
 image=${LOFU_PROD_IMAGE:-ghcr.io/jcdiv47/lofu-server}
+web_image=ghcr.io/jcdiv47/lofu-web
 
 # With TS_HOSTNAME set, the server is reached through its own tailnet node
 # (compose.tailscale.yaml) instead of a loopback port.
@@ -32,16 +34,23 @@ tailscale_on() { [ -n "$(env_value "$dir/.env" TS_HOSTNAME)" ]; }
 
 compose() {
   local args=(-f "$dir/compose.yaml")
+  [ -f "$dir/compose.web.yaml" ] && args+=(-f "$dir/compose.web.yaml")
   [ -f "$dir/compose.tailscale.yaml" ] && args+=(-f "$dir/compose.tailscale.yaml")
   args+=(--env-file "$dir/.env")
   [ -f "$dir/release.env" ] && args+=(--env-file "$dir/release.env")
   docker compose -p "$project" --project-directory "$dir" "${args[@]}" "$@"
 }
 
+# Whether a commit has the web app (a rollback may go to one from before it).
+has_web() { git -C "$repo" cat-file -e "$1:docker/compose.web.yaml" 2>/dev/null; }
+
 # Stages the compose files of a commit in $dir/next/; install_compose puts them in place.
 stage_compose() { # sha
   rm -rf "$dir/next" && mkdir -p "$dir/next"
   git -C "$repo" show "$1:docker/compose.yaml" >"$dir/next/compose.yaml"
+  if has_web "$1"; then
+    git -C "$repo" show "$1:docker/compose.web.yaml" >"$dir/next/compose.web.yaml"
+  fi
   if tailscale_on; then
     git -C "$repo" show "$1:docker/compose.tailscale.yaml" >"$dir/next/compose.tailscale.yaml" 2>/dev/null ||
       die "$1 has no docker/compose.tailscale.yaml, but TS_HOSTNAME is set"
@@ -49,7 +58,7 @@ stage_compose() { # sha
 }
 
 install_compose() {
-  rm -f "$dir/compose.yaml" "$dir/compose.tailscale.yaml"
+  rm -f "$dir/compose.yaml" "$dir/compose.web.yaml" "$dir/compose.tailscale.yaml"
   mv "$dir/next/"* "$dir/" && rmdir "$dir/next"
 }
 
@@ -152,6 +161,9 @@ cmd_deploy() {
   # Pull first: if CI hasn't built this commit (or failed), nothing has changed yet.
   have_image "$image:$sha" ||
     die "no image $image:$sha. Has CI finished for it? (A private package also needs: docker login ghcr.io)"
+  if has_web "$sha"; then
+    have_image "$web_image:$sha" || die "no image $web_image:$sha. Has CI finished for it?"
+  fi
 
   mkdir -p "$data/server" "$data/meili"
   if tailscale_on; then mkdir -p "$data/tailscale"; fi
@@ -184,6 +196,9 @@ cmd_rollback() {
   backup=$(env_value "$dir/previous.env" BACKUP)
   echo "rolling back to $tag"
   have_image "$image:$tag" || die "no image $image:$tag"
+  if has_web "$tag"; then
+    have_image "$web_image:$tag" || die "no image $web_image:$tag"
+  fi
   stage_compose "$tag"
 
   compose stop server
@@ -229,8 +244,15 @@ cmd_status() {
   echo "deployed: $(env_value "$dir/release.env" LOFU_TAG)"
   if server_running; then echo "health: $(health || true)"; fi
   if tailscale_on; then
-    echo "url: https://$(compose exec -T tailscale tailscale status --json --peers=false |
-      sed -n 's/^ *"DNSName": "\(.*\)\.",*$/\1/p' | head -n 1)"
+    local host
+    host=$(compose exec -T tailscale tailscale status --json --peers=false |
+      sed -n 's/^ *"DNSName": "\(.*\)\.",*$/\1/p' | head -n 1)
+    if [ -f "$dir/compose.web.yaml" ]; then
+      echo "web: https://$host"
+      echo "api: https://$host:8443"
+    else
+      echo "url: https://$host"
+    fi
   fi
 }
 

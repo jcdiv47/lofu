@@ -1,0 +1,27 @@
+# The web app in production (docker/prod.sh adds this file). In development,
+# `bun run reader:web` serves it instead.
+services:
+  web:
+    # The image CI pushed for the same commit as the server's.
+    image: ${LOFU_WEB_IMAGE:-ghcr.io/jcdiv47/lofu-web}:${LOFU_TAG:?set LOFU_TAG}
+    restart: unless-stopped
+    ports:
+      # Loopback only, like the API's.
+      - "127.0.0.1:${LOFU_WEB_PORT:-8789}:8790"
+    read_only: true
+    tmpfs: [/data] # caddy's scratch files
+    cap_drop: [ALL]
+    # The image's caddy binary carries this capability and won't start without it.
+    cap_add: [NET_BIND_SERVICE]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8790/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+
+  server:
+    environment:
+      # The web app's own origin, which calls the API at another address.
+      LOFU_CORS_ORIGINS: ${LOFU_CORS_ORIGINS:-}

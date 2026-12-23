@@ -1,0 +1,26 @@
+# Serves the packaged web app (docker/web.Dockerfile).
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+# Tailscale (or another proxy) in front does HTTPS.
+:8790 {
+	# The API has its own address. It also answers here, for clients set up
+	# when this address was the API's, and so that the web app can use the
+	# address it's on.
+	@api path /v1/* /img/* /math/* /figures/* /health /openapi.json
+	handle @api {
+		reverse_proxy server:8787
+	}
+
+	handle {
+		root * /srv
+		# Always revalidated, so a deploy shows up on the next load.
+		header Cache-Control no-cache
+		file_server {
+			precompressed br gzip
+		}
+	}
+}

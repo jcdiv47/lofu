@@ -174,3 +174,81 @@ jobs:
           docker push "$IMAGE:$GITHUB_SHA"
           docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:main"
           docker push "$IMAGE:main"
+
+  # The web app production serves (docker/compose.web.yaml), built and pushed
+  # like the server image: docker/prod.sh deploys both for the same commit.
+  web-image:
+    name: Web image
+    needs: [server]
+    runs-on: ubuntu-24.04
+    # A cold cache (a new nsh) builds its web runtime from source.
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/lofu-web
+      PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/reader
+          cache-directories: apps/reader/.nsh
+      # nsh's web runtime has C in it (zstd), compiled to wasm.
+      - name: Install LLVM
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends clang lld llvm
+      - name: Install nsh
+        run: |
+          asset=nsh-linux-x86_64.tar.gz
+          base=https://github.com/longbridge/nsh/releases/download/$NSH_VERSION
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$base/$asset"
+          curl -fsSLO "$base/$asset.sha256"
+          sha256sum -c "$asset.sha256"
+          tar -xzf "$asset"
+          echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"
+      - run: bun install --frozen-lockfile
+      - name: Package the web app
+        working-directory: apps/reader
+        run: |
+          rm -rf .nsh/out
+          nsh package App.tsx --target web
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/web.Dockerfile
+          build-args: LOFU_COMMIT=${{ github.sha }}
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          load: true
+      # It runs as production runs it, and serves the page and its runtime.
+      - name: Smoke test
+        run: |
+          docker run -d --name web -p 127.0.0.1:8790:8790 --read-only \
+            --cap-drop ALL --cap-add NET_BIND_SERVICE --add-host server:127.0.0.1 \
+            "$IMAGE:$GITHUB_SHA"
+          curl -sf --retry 15 --retry-delay 1 --retry-all-errors http://127.0.0.1:8790/ | grep -q '<title>lofu</title>'
+          wasm=$(docker exec web sh -c 'cd /srv && ls nsh.*.wasm')
+          curl -sf -o /dev/null -w '%{content_type}\n' "http://127.0.0.1:8790/$wasm" | grep -qx application/wasm
+      - name: Web server logs
+        if: failure()
+        run: docker logs web
+      - uses: docker/login-action@v4
+        if: env.PUSH == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push
+        if: env.PUSH == 'true'
+        run: |
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:main"
+          docker push "$IMAGE:main"
