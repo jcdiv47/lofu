@@ -1,21 +1,23 @@
-# Tailscale sidecar. Gives lofu its own tailnet node,
-# https://<TS_HOSTNAME>.<tailnet>.ts.net, with a real certificate (which iOS
-# App Transport Security requires). docker/prod.sh adds this file when
-# TS_HOSTNAME is set in its .env.
+# Tailscale sidecar. Gives lofu its own tailnet node with a real certificate
+# (which iOS App Transport Security requires): the web app on
+# https://<TS_HOSTNAME>.<tailnet>.ts.net and the API on the same name, port
+# 8443. docker/prod.sh adds this file when TS_HOSTNAME is set in its .env.
 #
 # Runs in host network mode with userspace networking (TS_USERSPACE=true) on
 # its own WireGuard UDP port (TS_WG_PORT, default 41644) so it can use router
 # UPnP/NAT-PMP/PCP and host IPv6 for direct connections without colliding with
-# a host tailscaled (41641). The server stays in its own Docker networks and
-# publishes only on host loopback (127.0.0.1:${LOFU_HTTP_PORT:-8787}), which
-# Tailscale Serve proxies over HTTPS.
+# a host tailscaled (41641). The server and the web app stay in their own
+# Docker networks and publish only on host loopback (LOFU_HTTP_PORT and
+# LOFU_WEB_PORT), which Tailscale Serve proxies over HTTPS. The node's ports
+# are its own: 8443 here doesn't take the host's.
 
 configs:
   ts-serve:
     content: |
-      {"TCP":{"443":{"HTTPS":true}},
-       "Web":{"$${TS_CERT_DOMAIN}:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:${LOFU_HTTP_PORT:-8787}"}}}},
-       "AllowFunnel":{"$${TS_CERT_DOMAIN}:443":false}}
+      {"TCP":{"443":{"HTTPS":true},"8443":{"HTTPS":true}},
+       "Web":{"$${TS_CERT_DOMAIN}:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:${LOFU_WEB_PORT:-8789}"}}},
+              "$${TS_CERT_DOMAIN}:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:${LOFU_HTTP_PORT:-8787}"}}}},
+       "AllowFunnel":{"$${TS_CERT_DOMAIN}:443":false,"$${TS_CERT_DOMAIN}:8443":false}}
 
 services:
   tailscale:

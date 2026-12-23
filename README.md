@@ -77,26 +77,34 @@ bun run stack:up
 
 ## Self-Hosting
 
-Production runs from its own directory (`~/lofu-prod`, configurable via `LOFU_PROD_DIR`), with its own data, Compose project, and ports so work in a git checkout never touches production. It runs immutable images built by CI for commits on `main` (`ghcr.io/jcdiv47/lofu-server:<sha>`), never a local build.
+Production runs from its own directory (`~/lofu-prod`, configurable via `LOFU_PROD_DIR`), with its own data, Compose project, and ports so work in a git checkout never touches production. It runs immutable images built by CI for commits on `main` (`ghcr.io/jcdiv47/lofu-server:<sha>` and, for the web app, `ghcr.io/jcdiv47/lofu-web:<sha>`), never a local build.
 
 ```sh
 docker/prod.sh init                              # writes ~/lofu-prod/.env with a fresh MEILI_MASTER_KEY
 $EDITOR ~/lofu-prod/.env                         # add a Tailscale auth key (TS_AUTHKEY)
 docker/prod.sh deploy                            # deploys origin/main, or: docker/prod.sh deploy <commit>
 docker/prod.sh exec server bun src/admin.ts token create phone
-docker/prod.sh status                            # shows deployed commit & https://lofu.<tailnet>.ts.net
+docker/prod.sh status                            # shows deployed commit, web app and API addresses
 ```
 
 `deploy` refuses commits CI hasn't built or whose tests failed, snapshots the database, and checks that every container is healthy and `/health` reports the commit; `docker/prod.sh rollback` restores the previous release and its database snapshot. Two stacks must never share a data directory (both `prod.sh` and `docker/compose.sh` refuse to). Other arguments go to `docker compose` (`docker/prod.sh logs -f server`).
 
 ### Tailscale Networking
 
-lofu joins your tailnet as its own node through a Tailscale sidecar ([`docker/compose.tailscale.yaml`](docker/compose.tailscale.yaml)) and serves `https://<TS_HOSTNAME>.<tailnet>.ts.net` with a valid certificate (iOS requires one). Funnel is off, and Tailscale HTTPS is the only way in. `TS_AUTHKEY` is used once; the node's identity stays in `<LOFU_DATA>/tailscale`.
+lofu joins your tailnet as its own node through a Tailscale sidecar ([`docker/compose.tailscale.yaml`](docker/compose.tailscale.yaml)) with a valid certificate (iOS requires one):
+
+| Address | Serves |
+| --- | --- |
+| `https://<TS_HOSTNAME>.<tailnet>.ts.net` | The web app |
+| `https://<TS_HOSTNAME>.<tailnet>.ts.net:8443` | The API: the server address for the apps, the extension and the CLI |
+
+Set `LOFU_CORS_ORIGINS` in `.env` to the web app's address so that it can call the API at the API's. The web app's address answers API requests too ([`docker/Caddyfile`](docker/Caddyfile)), so clients set up when it was the API's keep working. Funnel is off, and Tailscale HTTPS is the only way in. `TS_AUTHKEY` is used once; the node's identity stays in `<LOFU_DATA>/tailscale`.
 
 To serve from the host's own Tailscale daemon instead, leave `TS_HOSTNAME` empty in `.env` and run:
 
 ```sh
-tailscale serve --bg --https=443 http://127.0.0.1:8788
+tailscale serve --bg --https=443 http://127.0.0.1:8789    # the web app
+tailscale serve --bg --https=8443 http://127.0.0.1:8788   # the API
 ```
 
 ### Backups
@@ -116,7 +124,7 @@ loginctl enable-linger "$USER"                            # keep running while l
 
 ### Updates
 
-The Bun base image, Meilisearch, and headless Chromium are pinned by digest. Dependabot ([`.github/dependabot.yml`](.github/dependabot.yml)) opens PRs when updates land — merge headless browser updates promptly since it executes scripts on saved pages. Merging a PR triggers CI to publish a new server image, which you roll out with `docker/prod.sh deploy`.
+The Bun base image, Meilisearch, and headless Chromium are pinned by digest. Dependabot ([`.github/dependabot.yml`](.github/dependabot.yml)) opens PRs when updates land — merge headless browser updates promptly since it executes scripts on saved pages. Merging a PR triggers CI to publish new server and web images, which you roll out with `docker/prod.sh deploy`.
 
 Dependabot tracks Meilisearch patch updates only. Because minor Meilisearch releases cannot open an index from an earlier minor version, upgrade manually: bump the tag, delete `<LOFU_DATA>/meili`, deploy, and run `admin.ts reindex`.
 
