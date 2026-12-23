@@ -1,6 +1,6 @@
 # lofu app (Android, macOS, iOS, web)
 
-The lofu app on [Native Shell](https://nsh.dev) (nsh 0.9.0): one TSX codebase that runs as a native app on Android, an AppKit app on macOS, a UIKit app on iOS, and in the browser. Android packaging, installation, and physical-device tests are documented in [android/README.md](android/README.md).
+The lofu app on [Native Shell](https://nsh.dev) (nsh 0.10.1): one TSX codebase that runs as a native app on Android, an AppKit app on macOS, a UIKit app on iOS, and in the browser. Android packaging, installation, and physical-device tests are documented in [android/README.md](android/README.md).
 
 What it does: the library (collections, tags, favorites, highlights, filters, the Trash) with list, card, headline and moodboard views and a manual drag-and-drop order; search on the server, or on the device when offline; a reader for the saved article with highlights anchored by their quote; the original page in an in-app browser; saving from the clipboard, the app, or other apps' share sheets (iOS and Android); and a local mirror kept by `/v1/sync`, with an outbox for changes made offline and articles kept for offline reading. On iOS 26 and macOS 26 it uses the system's own controls (Liquid Glass buttons, menus, sidebar, window toolbar, edit menu), registered from Rust in `src/`; the web, older systems and headless tests use the app's look-alikes in `components/`. Why each platform workaround exists is commented where it lives.
 
@@ -14,7 +14,7 @@ nsh run apps/reader --target ios        # on a Mac with Xcode
 
 Building now compiles `src/lib.rs` into the app's runner, so it needs Rust and the target's toolchain: `rustup target add aarch64-apple-ios aarch64-apple-ios-sim` for iOS, and for the web `wasm32-unknown-unknown` plus a clang that targets wasm (Homebrew's `llvm`; Apple's clang can't build nsh's `zstd-sys` for wasm).
 
-The first launch asks for the server address and a token (never shown as it's typed), and checks them before saving. `nsh package App.tsx --target macos` makes a `.app`; `--target ios-simulator --run` installs one in the simulator. For a phone, `IPHONEOS_DEPLOYMENT_TARGET=17.0 nsh package App.tsx --target ios --sign "Apple Development: …" --profile <app.lofu.reader's .mobileprovision>`, then `xcrun devicectl device install app --device <udid> .nsh/out/lofu.ipa`.
+The first launch asks for the server address and a token (never shown as it's typed), and checks them before saving. `nsh package App.tsx --target macos --sign -` makes a `.app` with an ad hoc signature (without `--sign` it's unsigned); `--target ios-simulator --run` installs one in the simulator. For a phone, `IPHONEOS_DEPLOYMENT_TARGET=17.0 nsh package App.tsx --target ios --sign "Apple Development: …" --profile <app.lofu.reader's .mobileprovision>`, then `xcrun devicectl device install app --device <udid> .nsh/out/lofu.ipa`.
 
 The app's icon is `design/logo/logo.png`, which `nsh.json` names: every `nsh package` target takes it from there, the web build's favicon and touch icon too. The browser extension's icons come from the same folder (`bun run --cwd apps/extension icons`).
 
