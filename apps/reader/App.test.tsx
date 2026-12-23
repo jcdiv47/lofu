@@ -561,12 +561,7 @@ test("phone: the Trash is last on the Library page, and holds what was deleted",
   expect(app.shows("text:Article a")).toBe(false);
 });
 
-// nsh 0.9.0's headless hit test places views at their layout box, transforms
-// aside, and fails a press a view drawn over it would take (#5072). A row slid
-// open by its translateX still covers its swipe buttons there, though not on a
-// device, so pressing them headless fails with ERR_NSH_TEST_COVERED. Skipped
-// until the hit test follows transforms.
-test.skip("phone: swiping a row left deletes it into the Trash", async () => {
+test("phone: swiping a row left deletes it into the Trash", async () => {
   const log = { patches: [] as [string, unknown][], deletes: [] as string[] };
   const app = await open("./App.tsx", { ...saved, network: editable(log), modules: shareable });
   await app.waitFor("id:source-all");
@@ -584,8 +579,7 @@ test.skip("phone: swiping a row left deletes it into the Trash", async () => {
   expect(log.deletes).toEqual([]);
 });
 
-// Skipped: see the note above the swipe tests.
-test.skip("phone: a search result that is deleted leaves the results", async () => {
+test("phone: a search result that is deleted leaves the results", async () => {
   const log = { patches: [] as [string, unknown][], deletes: [] as string[] };
   const bb = library.bookmarks.find((x) => x.id === "bb");
   const app = await open("./App.tsx", {
@@ -664,8 +658,7 @@ test("phone: the list's filter narrows it, the view changes, and a search keeps 
   await app.waitFor("id:card-a");
 });
 
-// Skipped: see the note above the swipe tests.
-test.skip("phone: swiping a row right moves it to a collection", async () => {
+test("phone: swiping a row right moves it to a collection", async () => {
   const log = { patches: [] as [string, unknown][], deletes: [] as string[] };
   const app = await open("./App.tsx", { ...saved, network: editable(log) });
   const asked: string[][] = [];
@@ -684,8 +677,7 @@ test.skip("phone: swiping a row right moves it to a collection", async () => {
   expect(log.patches).toEqual([["bb", { collectionId: "c1", trashed: false }]]);
 });
 
-// Skipped: see the note above the swipe tests.
-test.skip("phone: deleting from the Trash asks, then deletes for good", async () => {
+test("phone: deleting from the Trash asks, then deletes for good", async () => {
   const log = { patches: [] as [string, unknown][], deletes: [] as string[] };
   const app = await open("./App.tsx", { ...saved, network: editable(log) });
   const titles: string[] = [];
