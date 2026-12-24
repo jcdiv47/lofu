@@ -259,6 +259,13 @@ export function extractHandler(deps: {
       }
 
       if (html !== null) {
+        const site = siteFor(row.url);
+        if (site?.preferFetch) {
+          const own = await site.fetch?.(new URL(row.url), siteCtx).catch(() => null);
+          if (own?.kind === "html") {
+            return fromHtml(row, own.html, own.finalUrl, own.bytes, false);
+          }
+        }
         // HTML from the user's own browser: never second-guess it with ours.
         return fromHtml(row, html, row.url, Buffer.byteLength(html), false);
       }

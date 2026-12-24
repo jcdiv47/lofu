@@ -42,7 +42,8 @@ export interface SiteTransform {
   /**
    * The transform rebuilt the whole post from the site's data, so a short
    * text (a one-line caption over pictures) is kept rather than taken for an
-   * empty JavaScript shell and rendered again in the browser.
+   * empty JavaScript shell and rendered again in the browser. Defuddle's own
+   * extractors don't fetch the post again either.
    */
   complete?: boolean;
 }
@@ -74,6 +75,12 @@ export interface SiteAdapter {
    * generic fetch. Throwing a plain Error retries the job later.
    */
   fetch?(url: URL, ctx: SiteContext): Promise<FetchResult | null>;
+  /**
+   * `fetch` reads the site better than its rendered pages do: HTML a client
+   * sends is then used only when `fetch` has nothing or fails (a private
+   * post, an outage), so a page saves the same from every client.
+   */
+  preferFetch?: boolean;
   /**
    * Set when the headless browser never gets past this site's wall, to the
    * advice reported instead. Saves a render that always fails.

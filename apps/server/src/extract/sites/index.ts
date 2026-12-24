@@ -3,6 +3,7 @@ import type { SiteAdapter } from "./types.ts";
 import { v2ex } from "./v2ex.ts";
 import { wechat } from "./wechat.ts";
 import { weibo } from "./weibo.ts";
+import { x } from "./x.ts";
 import { xiaohongshu } from "./xiaohongshu.ts";
 import { youtube } from "./youtube.ts";
 import { zhihu } from "./zhihu.ts";
@@ -24,6 +25,7 @@ export const SITES: readonly SiteAdapter[] = [
   zhihu,
   v2ex,
   youtube,
+  x,
 ];
 
 const byHost = new Map(SITES.flatMap((s) => s.hosts.map((h) => [h, s] as const)));
