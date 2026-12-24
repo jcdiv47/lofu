@@ -126,6 +126,11 @@ take_backup() { # label [admin args...]
 
 wait_healthy() { # sha
   echo "starting $1..."
+  # Compose keeps a container when only the content of its `configs` changed,
+  # so the sidecar would go on serving the last release's addresses.
+  if tailscale_on; then
+    compose up -d --no-deps --force-recreate tailscale || return 1
+  fi
   if ! compose up -d --no-build --remove-orphans --wait --wait-timeout 180; then
     compose logs --tail 40 server >&2 || true
     return 1
