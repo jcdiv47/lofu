@@ -24,7 +24,7 @@
 
 ## Features
 
-- **Clean content extraction**: Extracts readable Markdown, HTML, and plain text on a worker-thread pool with site-specific adapters (GitHub, WeChat, V2EX, Xiaohongshu, Zhihu, arXiv), PDF full-text extraction via Poppler, headless Chromium fallback for JS-only and bot-walled pages, inline SVG figure & MathJax rendering, and zstd storage compression.
+- **Clean content extraction**: Extracts readable Markdown, HTML, and plain text on a worker-thread pool with site-specific adapters (GitHub, X/Twitter via [FxEmbed](https://docs.fxembed.com/api/twitter/), WeChat, V2EX, Xiaohongshu, Zhihu, arXiv), PDF full-text extraction via Poppler, headless Chromium fallback for JS-only and bot-walled pages, inline SVG figure & MathJax rendering, and zstd storage compression.
 - **Fast full-text search**: Meilisearch-backed indexing (including CJK) hydrated from SQLite with local snippet highlighting.
 - **Native offline-first clients**: Cross-platform [Native Shell](https://nsh.dev) reader for macOS, iOS, Android, and web with delta sync (`/v1/sync`), offline article caching, W3C text-quote highlights, collections, and tags.
 - **Browser extension**: Saves pages directly from your logged-in browser session (handling login walls and bot checks), shows a saved-page badge on the toolbar, and offers opt-in auto-repair for failed extractions.
@@ -165,7 +165,7 @@ Key capabilities:
 
 - **Saved-page indicator**: Displays a persistent blue `✓` badge on the toolbar icon for pages already in your library (excluding Trash). Status checks query URLs only; page contents are never sent during checks.
 - **One-action saving**: Clicking the toolbar button or pressing <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> saves immediately; tags, collection, note, and favorite autosave. Context menus save the current page or any link.
-- **Browser-rendered capture**: Sends the DOM as rendered in your browser (gzip-compressed over 32 KB), letting pages behind logins and bot checks (Zhihu, Medium, V2EX) save in full.
+- **Browser-rendered capture**: Sends the DOM as rendered in your browser (gzip-compressed over 32 KB), letting pages behind logins and bot checks (Zhihu, Medium, V2EX) save in full. X posts, threads and articles come from the FxEmbed API here too, with the captured page as the fallback (e.g. private posts).
 - **Opt-in auto-repair**: Revisiting a bookmark that the server previously failed to extract automatically submits the rendered page from a local repair list. The options page lists pages waiting for a visit.
 - **Minimal permissions**: `tabs` reads URLs for the saved-page badge; saving relies on `activeTab`. All-sites access is requested only if you enable auto-repair.
 

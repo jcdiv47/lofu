@@ -4,6 +4,7 @@ import type { Fetcher, FetchResult, TextResponse } from "../src/extract/fetch.ts
 import { github } from "../src/extract/sites/github.ts";
 import { siteFor } from "../src/extract/sites/index.ts";
 import { weibo, weiboPostId } from "../src/extract/sites/weibo.ts";
+import { x, xPostId } from "../src/extract/sites/x.ts";
 import { youtube, youtubeVideoId } from "../src/extract/sites/youtube.ts";
 import { ARTICLE_HTML } from "./fixtures.ts";
 import { setupServer } from "./harness.ts";
@@ -318,6 +319,331 @@ describe("weibo short posts", () => {
     );
     expect([b.contentStatus, b.extractor]).toEqual(["ok", "weibo"]);
     expect(b.content).toContain("https://wx1.sinaimg.cn/mw2000/c1.jpg");
+  });
+});
+
+describe("x", () => {
+  /** A fetcher answering FxEmbed's API with `body`. */
+  function stub(body: object | string, status = 200) {
+    const calls: string[] = [];
+    const penalized: string[] = [];
+    const fetcher = {
+      fetchText: async (url: string): Promise<TextResponse> => {
+        calls.push(url);
+        return {
+          status,
+          text: typeof body === "string" ? body : JSON.stringify(body),
+          contentType: "application/json",
+          finalUrl: url,
+          headers: new Headers(),
+        };
+      },
+      penalize: (url: string) => penalized.push(url),
+    } as unknown as Fetcher;
+    return { calls, penalized, ctx: { fetcher, githubToken: null } };
+  }
+  const POST = "https://x.com/ann/status/2006";
+  const ok = (status: object) => ({
+    code: 200,
+    status: { type: "status", id: "2006", url: POST, author: { screen_name: "ann" }, ...status },
+  });
+  /** The post as the adapter fetches it, then extracted and saved. */
+  async function save(status: object, id: number) {
+    const url = `https://x.com/ann/status/${id}`;
+    const r = await x.fetch!(new URL(url), stub(ok(status)).ctx);
+    return saveRendered(url, r?.kind === "html" ? r.html : "");
+  }
+
+  test("finds the post in status and article URLs only", () => {
+    const id = (u: string) => xPostId(new URL(u));
+    expect(id("https://x.com/jack/status/20")).toBe("20");
+    expect(id("https://mobile.twitter.com/jack/status/20/photo/1?s=20")).toBe("20");
+    expect(id("https://x.com/i/web/status/20")).toBe("20");
+    expect(id("https://x.com/i/status/20")).toBe("20");
+    expect(id("https://x.com/ann/article/2006")).toBe("2006");
+    // An article's own id, which the API doesn't take.
+    expect(id("https://x.com/i/article/2007")).toBeNull();
+    expect(id("https://x.com/jack")).toBeNull();
+    expect(id("https://x.com/search?q=status/20")).toBeNull();
+    expect(siteFor("https://mobile.twitter.com/jack/status/20")?.name).toBe("x");
+  });
+
+  test("asks FxEmbed's API; other pages are left to the generic fetch", async () => {
+    const { calls, ctx } = stub(ok({ text: "hi" }));
+    const r = await x.fetch!(new URL(POST), ctx);
+    expect(r?.kind).toBe("html");
+    expect(await x.fetch!(new URL("https://x.com/ann"), ctx)).toBeNull();
+    expect(calls).toEqual(["https://api.fxtwitter.com/2/thread/2006"]);
+  });
+
+  test("a missing post fails for good; an outage or a rate limit is retried", async () => {
+    const failure = async (s: ReturnType<typeof stub>) => {
+      try {
+        await x.fetch!(new URL(POST), s.ctx);
+      } catch (e) {
+        return [(e as Error).message, (e as { permanent?: boolean }).permanent ?? false];
+      }
+    };
+    const none = (code: number) => ({ code, status: null });
+    const tombstone = { type: "tombstone", reason: "deleted", message: "This post was deleted" };
+    expect(await failure(stub(none(404), 404))).toEqual(["X: post not found", true]);
+    expect((await failure(stub(none(401), 401)))?.[1]).toBe(true);
+    expect(await failure(stub({ code: 404, status: tombstone }, 404))).toEqual([
+      "X: This post was deleted",
+      true,
+    ]);
+    expect(await failure(stub(none(500), 500))).toEqual(["FxEmbed API: HTTP 500", false]);
+    expect((await failure(stub("<html>502</html>", 502)))?.[1]).toBe(false);
+    const limited = stub({ code: 429 }, 429);
+    expect((await failure(limited))?.[1]).toBe(false);
+    expect(limited.penalized).toHaveLength(1);
+  });
+
+  test("a post keeps its links, media and the post it quotes", async () => {
+    // Offsets count code points of the escaped text (the emoji is one).
+    const raw = "🪄 Q&amp;A by @Bob: https://t.co/aaa\n\nSecond <b> https://t.co/pic";
+    const at = (s: string): [number, number] => {
+      const start = [...raw.slice(0, raw.indexOf(s))].length;
+      return [start, start + [...s].length];
+    };
+    const b = await save(
+      {
+        text: "🪄 Q&A by @Bob: https://example.com/a?b=1&c=2\n\nSecond <b>",
+        raw_text: {
+          text: raw,
+          display_text_range: [0, at("https://t.co/pic")[0]],
+          facets: [
+            { type: "mention", indices: at("@Bob"), original: "bob" },
+            {
+              type: "url",
+              indices: at("https://t.co/aaa"),
+              original: "https://t.co/aaa",
+              replacement: "https://example.com/a?b=1&c=2",
+              display: "example.com/a",
+            },
+            // Where the link was in the post's short version: not a link here.
+            { type: "media", indices: [3, 9], original: "https://t.co/pic" },
+          ],
+        },
+        created_at: "Thu Jan 01 15:24:56 +0000 2026",
+        lang: "en",
+        media: {
+          all: [
+            { type: "photo", url: "https://pbs.twimg.com/media/p1.jpg?name=orig", altText: "Cat" },
+            {
+              type: "video",
+              url: "https://video.twimg.com/v1.mp4",
+              thumbnail_url: "https://pbs.twimg.com/v1.jpg",
+            },
+          ],
+        },
+        quote: {
+          type: "status",
+          id: "7",
+          url: "https://x.com/cy/status/7",
+          text: "Quoted words",
+          author: { screen_name: "cy" },
+        },
+      },
+      3001,
+    );
+    expect([b.contentStatus, b.extractor, b.author]).toEqual(["ok", "x", "@ann"]);
+    expect(b.title).toBe("🪄 Q&A by @Bob: https://example.com/a?b=1&c=2");
+    expect(b.publishedAt).toStartWith("2026-01-01T15:24:56");
+    expect(b.coverUrl).toBe("https://pbs.twimg.com/media/p1.jpg?name=orig");
+    expect(b.content).toContain("🪄 Q&A by [@Bob](https://x.com/bob)");
+    expect(b.content).toContain("[example.com/a](https://example.com/a?b=1&c=2)");
+    expect(b.content).toContain("Second");
+    expect(b.content).not.toContain("t.co");
+    expect(b.content).toContain("![Cat](https://pbs.twimg.com/media/p1.jpg?name=orig)");
+    expect(b.content).toContain("[Video](https://video.twimg.com/v1.mp4)");
+    expect(b.content).toContain("> [@cy](https://x.com/cy/status/7)");
+    expect(b.content).toContain("> Quoted words");
+  });
+
+  describe("threads", () => {
+    const by = (author: string, id: number, more: object = {}) => ({
+      type: "status",
+      id: String(id),
+      url: `https://x.com/${author}/status/${id}`,
+      text: `Post ${id}`,
+      author: { screen_name: author },
+      created_at: `Thu Jan 01 10:00:0${id % 10} +0000 2026`,
+      ...more,
+    });
+    /** Saves the post `id` of `thread`, as the API returns it. */
+    async function saveFrom(thread: { type: string; id?: string }[], id: number) {
+      const url = `https://x.com/ann/status/${id}`;
+      const status = thread.find((p) => p.id === String(id));
+      const r = await x.fetch!(new URL(url), stub({ code: 200, status, thread }).ctx);
+      return saveRendered(url, r?.kind === "html" ? r.html : "");
+    }
+
+    test("a post from the middle brings its author's whole thread, in order", async () => {
+      const photo = { media: { all: [{ type: "photo", url: "https://pbs.twimg.com/t.jpg" }] } };
+      const hidden = { type: "tombstone", reason: "deleted", message: "This post was deleted" };
+      const b = await saveFrom(
+        [by("ann", 4001), by("ann", 4002, photo), hidden, by("ann", 4003), by("bob", 4004)],
+        4002,
+      );
+      expect(b.content).toMatch(/^Post 4001\n\nPost 4002\n\n!\[\]\(\S+t\.jpg\)\n\nPost 4003\s*$/);
+      expect([b.title, b.author]).toEqual(["Post 4001", "@ann"]);
+      expect(b.publishedAt).toStartWith("2026-01-01T10:00:01");
+      expect(b.coverUrl).toBe("https://pbs.twimg.com/t.jpg");
+    });
+
+    test("a reply to someone else stays on its own", async () => {
+      const b = await saveFrom([by("ann", 4011), by("bob", 4012), by("ann", 4013)], 4013);
+      expect([b.title, b.content.trim()]).toEqual(["Post 4013", "Post 4013"]);
+    });
+
+    test("an article keeps its title and is set apart from the posts around it", async () => {
+      const article = {
+        title: "On socks",
+        content: { blocks: [{ type: "unstyled", text: "Wool." }], entityMap: [] },
+      };
+      const b = await saveFrom(
+        [by("ann", 4021), by("ann", 4022, { text: "", article }), by("ann", 4023)],
+        4022,
+      );
+      expect(b.title).toBe("On socks");
+      expect(b.content.trim()).toBe("Post 4021\n\n---\n\nWool.\n\n---\n\nPost 4023");
+    });
+  });
+
+  test("a post the extension sends comes from the API, or its page when that has none", async () => {
+    const captured = `<html><head><title>Ann on X</title></head><body>
+<article data-testid="tweet"><div data-testid="User-Name"><a href="/ann">Ann</a><a href="/ann">@ann</a></div>
+<div data-testid="tweetText">Words only the browser of a follower of Ann can see, at some length.</div>
+</article></body></html>`;
+    const before = globalThis.fetch;
+    const answer = (body: object, status: number) => {
+      globalThis.fetch = Object.assign((input: string | URL | Request, init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : String(input);
+        return url.startsWith("https://api.fxtwitter.com/")
+          ? Promise.resolve(Response.json(body, { status }))
+          : before(input, init);
+      }, before);
+    };
+    try {
+      answer(ok({ text: "Words from the API" }), 200);
+      const open = await saveRendered("https://x.com/ann/status/3004", captured);
+      expect([open.contentStatus, open.extractor]).toEqual(["ok", "x"]);
+      expect(open.content.trim()).toBe("Words from the API");
+
+      answer({ code: 401, status: null }, 401);
+      const hidden = await saveRendered("https://x.com/ann/status/3005", captured);
+      expect(hidden.contentStatus).toBe("ok");
+      expect(hidden.extractor).not.toBe("x");
+      expect(hidden.content).toContain("Words only the browser");
+    } finally {
+      globalThis.fetch = before;
+    }
+  });
+
+  test("a post that reads like a bot check is still a post", async () => {
+    const b = await save({ text: "Just a moment..." }, 3006);
+    expect([b.contentStatus, b.title]).toEqual(["ok", "Just a moment..."]);
+  });
+
+  test("a few words are the whole post, not an empty page", async () => {
+    const b = await save({ text: "gm" }, 3002);
+    expect([b.contentStatus, b.title, b.content.trim()]).toEqual(["ok", "gm", "gm"]);
+  });
+
+  test("an article keeps its structure", async () => {
+    const block = (type: string, text: string, more: object = {}) => ({ type, text, ...more });
+    const atomic = (key: number) =>
+      block("atomic", " ", { entityRanges: [{ key, offset: 0, length: 1 }] });
+    const entity = (key: string, type: string, data: object) => ({ key, value: { type, data } });
+    const picture = (name: string) => ({
+      original_img_url: `https://pbs.twimg.com/media/${name}.jpg`,
+    });
+    const b = await save(
+      {
+        text: "Read this https://x.com/i/article/99",
+        raw_text: { text: "Read this https://t.co/art", facets: [] },
+        created_at: "Fri Jan 02 20:16:39 +0000 2026",
+        article: {
+          title: "On socks",
+          preview_text: "Index — August 2026",
+          created_at: "2026-01-02T20:16:00.000Z",
+          cover_media: { media_info: picture("cover") },
+          media_entities: [
+            { media_id: "1", media_info: picture("chart") },
+            {
+              media_id: "2",
+              media_info: {
+                preview_image: picture("poster"),
+                variants: [
+                  { content_type: "video/mp4", bit_rate: 1, url: "https://video.twimg.com/lo.mp4" },
+                  { content_type: "video/mp4", bit_rate: 2, url: "https://video.twimg.com/hi.mp4" },
+                ],
+              },
+            },
+          ],
+          content: {
+            entityMap: [
+              entity("0", "LINK", { url: "https://example.com/wool" }),
+              entity("1", "MEDIA", { caption: "Sock sales", mediaItems: [{ mediaId: "1" }] }),
+              entity("2", "MEDIA", { mediaItems: [{ mediaId: "2" }] }),
+              entity("3", "MARKDOWN", { markdown: "```js\nif (a < b) {}\n```" }),
+              entity("4", "MARKDOWN", { markdown: "| a | b |\n| --- | --- |\n| <i>1 | 2 |" }),
+              entity("5", "TWEET", { tweetId: "20" }),
+              entity("6", "DIVIDER", {}),
+              entity("7", "LINK", { url: "javascript:alert(1)" }),
+            ],
+            blocks: [
+              // A dated first line, which Defuddle would take for a byline.
+              block("unstyled", "Index — August 2026"),
+              // Offsets count UTF-16 units here (the emoji is two).
+              block("unstyled", "🧦 Bold wool by @bob", {
+                inlineStyleRanges: [{ offset: 3, length: 9, style: "Bold" }],
+                entityRanges: [{ key: 0, offset: 8, length: 4 }],
+                data: { mentions: [{ fromIndex: 16, toIndex: 20, text: "bob" }] },
+              }),
+              block("header-two", "Kinds"),
+              block("ordered-list-item", "Long"),
+              block("ordered-list-item", "Short"),
+              block("unordered-list-item", "Loose"),
+              block("blockquote", "Warm feet"),
+              atomic(1),
+              atomic(2),
+              atomic(3),
+              atomic(4),
+              atomic(6),
+              atomic(5),
+              block("unstyled", "bad link", { entityRanges: [{ key: 7, offset: 0, length: 3 }] }),
+            ],
+          },
+        },
+      },
+      3003,
+    );
+    expect([b.contentStatus, b.extractor, b.title]).toEqual(["ok", "x", "On socks"]);
+    expect(b.coverUrl).toBe("https://pbs.twimg.com/media/cover.jpg");
+    const md: string = b.content;
+    for (const part of [
+      "Read this\n",
+      "Index — August 2026",
+      "🧦 **Bold [wool](https://example.com/wool)** by [@bob](https://x.com/bob)",
+      "## Kinds",
+      "1. Long\n2. Short",
+      "- Loose",
+      "> Warm feet",
+      "![](https://pbs.twimg.com/media/chart.jpg)",
+      "Sock sales",
+      "[Video](https://video.twimg.com/hi.mp4)",
+      "```js\nif (a < b) {}\n```",
+      "| a | b |",
+      "https://x.com/i/status/20",
+      "bad link",
+    ]) {
+      expect(md).toContain(part);
+    }
+    for (const gone of ["t.co/", "javascript:", "lo.mp4", "/i/article/"]) {
+      expect(md).not.toContain(gone);
+    }
   });
 });
 
