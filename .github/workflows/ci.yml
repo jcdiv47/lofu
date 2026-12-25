@@ -285,12 +285,7 @@ jobs:
   publish:
     name: Publish images
     needs: [server, image, web-image]
-    # `changes` is skipped on main, and without a status function here GitHub
-    # would skip this job too, though everything it needs passed.
-    if: >-
-      ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && needs.server.result == 'success' && needs.image.result == 'success'
-      && needs.web-image.result == 'success' }}
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
