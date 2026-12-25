@@ -25,22 +25,44 @@ runs:
       shell: bash
       # Incremental state is large and useless to a fresh checkout.
       run: echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
+    - name: Cache keys
+      id: keys
+      shell: bash
+      env:
+        PREFIX: nsh-v1-${{ github.job }}-${{ inputs.variant }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.rustc }}-${{ inputs.nsh-version }}-${{ hashFiles('apps/reader/Cargo.toml', 'apps/reader/Cargo.lock', 'apps/reader/nsh.json', 'apps/reader/nsh.lock') }}-
+        SOURCES: ${{ hashFiles('apps/reader/src/**') }}
+      run: |
+        echo "prefix=$PREFIX" >> "$GITHUB_OUTPUT"
+        echo "key=$PREFIX$SOURCES" >> "$GITHUB_OUTPUT"
+    # Only main saves. A copy is about 2 GB of the repository's 10 GB, so one
+    # per pull request would push out main's, which every branch starts from.
     # .nsh/out (packages, signed in TestFlight runs) is left out on purpose.
     - uses: actions/cache@v6
-      id: cache
+      id: main
+      if: github.ref == 'refs/heads/main'
       with:
         path: |
           ~/.cargo/registry
           ~/.cargo/git/db
           apps/reader/target
           apps/reader/.nsh/rust
-        key: nsh-v1-${{ github.job }}-${{ inputs.variant }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.rustc }}-${{ inputs.nsh-version }}-${{ hashFiles('apps/reader/Cargo.toml', 'apps/reader/Cargo.lock', 'apps/reader/nsh.json', 'apps/reader/nsh.lock') }}-${{ hashFiles('apps/reader/src/**') }}
-        restore-keys: |
-          nsh-v1-${{ github.job }}-${{ inputs.variant }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.rustc }}-${{ inputs.nsh-version }}-${{ hashFiles('apps/reader/Cargo.toml', 'apps/reader/Cargo.lock', 'apps/reader/nsh.json', 'apps/reader/nsh.lock') }}-
+        key: ${{ steps.keys.outputs.key }}
+        restore-keys: ${{ steps.keys.outputs.prefix }}
+    - uses: actions/cache/restore@v6
+      id: branch
+      if: github.ref != 'refs/heads/main'
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git/db
+          apps/reader/target
+          apps/reader/.nsh/rust
+        key: ${{ steps.keys.outputs.key }}
+        restore-keys: ${{ steps.keys.outputs.prefix }}
     # Cargo compares modification times, and a checkout stamps every file with
     # now. An exact hit was built from these same bytes (they are in the key),
     # so date them before that build and Cargo keeps the app's crate too.
     - name: Keep the app's crate fresh
-      if: steps.cache.outputs.cache-hit == 'true'
+      if: steps.main.outputs.cache-hit == 'true' || steps.branch.outputs.cache-hit == 'true'
       shell: bash
       run: find apps/reader/src apps/reader/Cargo.toml apps/reader/Cargo.lock -type f -exec touch -t 200001010000 {} +
