@@ -22,13 +22,14 @@ runs:
       with:
         bun-version: ${{ inputs.bun-version }}
     - uses: dtolnay/rust-toolchain@stable
+      id: rust
       with:
         targets: ${{ inputs.rust-targets }}
-    - uses: Swatinem/rust-cache@v2
+    - uses: ./.github/actions/nsh-cache
       with:
-        workspaces: apps/reader
-        cache-directories: apps/reader/.nsh
-        key: ${{ inputs.rust-targets }}
+        rustc: ${{ steps.rust.outputs.cachekey }}
+        nsh-version: ${{ inputs.nsh-version }}
+        variant: ${{ inputs.rust-targets }}
     - name: Install nsh
       shell: bash
       env:
