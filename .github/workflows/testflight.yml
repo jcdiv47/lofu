@@ -33,6 +33,7 @@ on:
       - bun.lock
       - .github/workflows/testflight.yml
       - .github/actions/setup-reader/**
+      - .github/actions/nsh-cache/**
   workflow_dispatch:
     inputs:
       platforms:
