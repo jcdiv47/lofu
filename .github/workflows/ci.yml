@@ -152,16 +152,12 @@ jobs:
       - run: bun run reader:test
 
   # The server image production runs (docker/prod.sh deploy). Built on every
-  # run so a broken Dockerfile fails the PR; pushed to GHCR, tagged with the
-  # commit, only from main and only after the server tests pass.
+  # run so a broken Dockerfile fails the PR. Built beside the tests, not after
+  # them; on main the tested image goes to `publish` as an artifact.
   image:
     name: Server image
-    needs: [server]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    permissions:
-      contents: read
-      packages: write
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/lofu-server
       PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
@@ -195,31 +191,27 @@ jobs:
       - name: Server logs
         if: failure()
         run: docker logs lofu
-      - uses: docker/login-action@v4
+      - name: Save the image
+        if: env.PUSH == 'true'
+        shell: bash # with pipefail
+        run: docker save "$IMAGE:$GITHUB_SHA" | zstd -T0 -3 -o "$RUNNER_TEMP/server.tar.zst"
+      - uses: actions/upload-artifact@v7
         if: env.PUSH == 'true'
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Push
-        if: env.PUSH == 'true'
-        run: |
-          docker push "$IMAGE:$GITHUB_SHA"
-          docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:main"
-          docker push "$IMAGE:main"
+          name: image-server
+          path: ${{ runner.temp }}/server.tar.zst
+          compression-level: 0
+          retention-days: 1
 
   # The web app production serves (docker/compose.web.yaml), built and pushed
   # like the server image: docker/prod.sh deploys both for the same commit.
   web-image:
     name: Web image
-    needs: [changes, server]
-    if: ${{ !cancelled() && needs.server.result == 'success' && needs.changes.outputs.web-image != 'false' }}
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.web-image != 'false' }}
     runs-on: ubuntu-24.04
     # A cold cache (a new nsh) builds its web runtime from source.
     timeout-minutes: 50
-    permissions:
-      contents: read
-      packages: write
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/lofu-web
       PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
@@ -275,15 +267,50 @@ jobs:
       - name: Web server logs
         if: failure()
         run: docker logs web
-      - uses: docker/login-action@v4
+      - name: Save the image
         if: env.PUSH == 'true'
+        shell: bash # with pipefail
+        run: docker save "$IMAGE:$GITHUB_SHA" | zstd -T0 -3 -o "$RUNNER_TEMP/web.tar.zst"
+      - uses: actions/upload-artifact@v7
+        if: env.PUSH == 'true'
+        with:
+          name: image-web
+          path: ${{ runner.temp }}/web.tar.zst
+          compression-level: 0
+          retention-days: 1
+
+  # Pushes both images to GHCR, tagged with the commit, only from main and only
+  # after the server tests and both smoke tests pass: docker/prod.sh deploys
+  # any commit whose images exist.
+  publish:
+    name: Publish images
+    needs: [server, image, web-image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REGISTRY: ghcr.io/${{ github.repository_owner }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: image-*
+          path: ${{ runner.temp }}/images
+          merge-multiple: true
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Push
-        if: env.PUSH == 'true'
+        shell: bash # with pipefail
         run: |
-          docker push "$IMAGE:$GITHUB_SHA"
-          docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:main"
-          docker push "$IMAGE:main"
+          for name in server web; do
+            zstd -dc "$RUNNER_TEMP/images/$name.tar.zst" | docker load
+            image="$REGISTRY/lofu-$name"
+            docker push "$image:$GITHUB_SHA"
+            docker tag "$image:$GITHUB_SHA" "$image:main"
+            docker push "$image:main"
+          done
