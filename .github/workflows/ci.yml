@@ -229,12 +229,13 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - uses: dtolnay/rust-toolchain@stable
+        id: rust
         with:
           targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/nsh-cache
         with:
-          workspaces: apps/reader
-          cache-directories: apps/reader/.nsh
+          rustc: ${{ steps.rust.outputs.cachekey }}
+          nsh-version: ${{ env.NSH_VERSION }}
       # nsh's web runtime has C in it (zstd), compiled to wasm.
       - name: Install LLVM
         run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends clang lld llvm
