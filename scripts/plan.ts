@@ -78,3 +78,27 @@ export function plan(changed: string[], all = false): Step[] {
     steps.push({ name: "reader", run: ["bun", "run", "reader:test"] });
   return steps;
 }
+
+/** The CI jobs (.github/workflows/ci.yml) a pull request may skip. */
+export type CiJobs = { cli: boolean; extension: boolean; reader: boolean; webImage: boolean };
+
+/**
+ * Which of them a change needs. Wider than `plan`: what every part depends on
+ * (dependencies, CI itself, these scripts) runs them all, and so does an empty
+ * list, which means the diff couldn't be read. Pushes to main skip nothing.
+ */
+export function ciJobs(changed: string[]): CiJobs {
+  const touches = (...prefixes: string[]) =>
+    changed.some((f) => prefixes.some((p) => f.startsWith(p)));
+  const all =
+    changed.length === 0 || touches(".github/", "scripts/", "package.json", "bun.lock", "tsconfig");
+  const names = new Set(plan(changed, all).map((s) => s.name));
+  const reader = names.has("reader");
+  return {
+    cli: names.has("cargo test"),
+    // Its e2e drives the extension against the real server.
+    extension: names.has("extension e2e") || touches("apps/server/", "packages/shared/"),
+    reader,
+    webImage: reader || touches("docker/", ".dockerignore", "design/logo/"),
+  };
+}
