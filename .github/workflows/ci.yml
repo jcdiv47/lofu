@@ -18,6 +18,33 @@ env:
   NSH_VERSION: v0.10.1
 
 jobs:
+  # Which of the jobs below a pull request can affect (ciJobs in
+  # scripts/plan.ts). Pushes to main and manual runs run everything, and so
+  # does a pull request if this job fails.
+  changes:
+    name: Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      cli: ${{ steps.jobs.outputs.cli }}
+      extension: ${{ steps.jobs.outputs.extension }}
+      reader: ${{ steps.jobs.outputs.reader }}
+      web-image: ${{ steps.jobs.outputs.webImage }}
+    steps:
+      # A pull request is checked out as its merge into the base, so the
+      # merge's first parent is the base: two commits are enough.
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+      - uses: oven-sh/setup-bun@v2
+        if: github.event_name == 'pull_request'
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - id: jobs
+        if: github.event_name == 'pull_request'
+        run: bun scripts/ci-jobs.ts HEAD^1 | tee -a "$GITHUB_OUTPUT"
+
   # Lint, typecheck and the Bun tests (server + shared), with Meilisearch,
   # poppler and Chromium present so the search, PDF and browser tests run
   # instead of being skipped.
@@ -64,6 +91,8 @@ jobs:
   # Branded Chrome no longer loads unpacked extensions.
   extension:
     name: Extension e2e
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.extension != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -90,6 +119,8 @@ jobs:
 
   cli:
     name: CLI (Rust)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.cli != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -107,6 +138,8 @@ jobs:
   # menu items that depend on it) exists only on Apple hosts and Android.
   reader:
     name: Reader (nsh)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.reader != 'false' }}
     runs-on: macos-latest
     # A cold cache (a new nsh) rebuilds its crates: about 30 min, then the save.
     timeout-minutes: 50
@@ -179,7 +212,8 @@ jobs:
   # like the server image: docker/prod.sh deploys both for the same commit.
   web-image:
     name: Web image
-    needs: [server]
+    needs: [changes, server]
+    if: ${{ !cancelled() && needs.server.result == 'success' && needs.changes.outputs.web-image != 'false' }}
     runs-on: ubuntu-24.04
     # A cold cache (a new nsh) builds its web runtime from source.
     timeout-minutes: 50
