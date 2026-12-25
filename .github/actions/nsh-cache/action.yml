@@ -1,0 +1,68 @@
+name: Cache nsh's Rust build
+description: >-
+  Keeps the whole Cargo target directory of apps/reader between runs.
+  Swatinem/rust-cache can't: it deletes what isn't in apps/reader/Cargo.lock
+  before it saves, and nsh builds its runners (the headless test host, the web
+  runtime, the app hosts) from manifests it generates under .nsh/rust, so
+  their crates were rebuilt on every run, cache hit or not.
+
+inputs:
+  rustc:
+    description: The toolchain's cache key (dtolnay/rust-toolchain's `cachekey`)
+    required: true
+  nsh-version:
+    description: The nsh release the runners are built from
+    required: true
+  variant:
+    description: What is built, when one job builds several things (e.g. a target)
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Cargo settings for a cached build
+      shell: bash
+      # Incremental state is large and useless to a fresh checkout.
+      run: echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
+    - name: Cache keys
+      id: keys
+      shell: bash
+      env:
+        PREFIX: nsh-v1-${{ github.job }}-${{ inputs.variant }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.rustc }}-${{ inputs.nsh-version }}-${{ hashFiles('apps/reader/Cargo.toml', 'apps/reader/Cargo.lock', 'apps/reader/nsh.json', 'apps/reader/nsh.lock') }}-
+        SOURCES: ${{ hashFiles('apps/reader/src/**') }}
+      run: |
+        echo "prefix=$PREFIX" >> "$GITHUB_OUTPUT"
+        echo "key=$PREFIX$SOURCES" >> "$GITHUB_OUTPUT"
+    # Only main saves. A copy is about 2 GB of the repository's 10 GB, so one
+    # per pull request would push out main's, which every branch starts from.
+    # .nsh/out (packages, signed in TestFlight runs) is left out on purpose.
+    - uses: actions/cache@v6
+      id: main
+      if: github.ref == 'refs/heads/main'
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git/db
+          apps/reader/target
+          apps/reader/.nsh/rust
+        key: ${{ steps.keys.outputs.key }}
+        restore-keys: ${{ steps.keys.outputs.prefix }}
+    - uses: actions/cache/restore@v6
+      id: branch
+      if: github.ref != 'refs/heads/main'
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git/db
+          apps/reader/target
+          apps/reader/.nsh/rust
+        key: ${{ steps.keys.outputs.key }}
+        restore-keys: ${{ steps.keys.outputs.prefix }}
+    # Cargo compares modification times, and a checkout stamps every file with
+    # now. An exact hit was built from these same bytes (they are in the key),
+    # so date them before that build and Cargo keeps the app's crate too.
+    - name: Keep the app's crate fresh
+      if: steps.main.outputs.cache-hit == 'true' || steps.branch.outputs.cache-hit == 'true'
+      shell: bash
+      run: find apps/reader/src apps/reader/Cargo.toml apps/reader/Cargo.lock -type f -exec touch -t 200001010000 {} +
