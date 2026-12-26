@@ -17,13 +17,7 @@ export type Section = "collections" | "filters" | "tags";
  * title) or site (its domain), each either way.
  */
 export type BookmarkSort =
-  | "manual"
-  | "date-desc"
-  | "date-asc"
-  | "name-asc"
-  | "name-desc"
-  | "site-asc"
-  | "site-desc";
+  "manual" | "date-desc" | "date-asc" | "name-asc" | "name-desc" | "site-asc" | "site-desc";
 /** How a wide window lays out a source's bookmarks, as Raindrop's *View*. */
 export type BookmarkView = "list" | "cards" | "headlines" | "moodboard";
 /** What a view shows of each bookmark, as Raindrop's *Show in …* (`info`: *Bookmark info*). */

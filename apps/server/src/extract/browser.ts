@@ -120,8 +120,7 @@ export interface RenderResult {
 }
 
 export type BrowserSource =
-  | { kind: "launch"; executable: string; args: string[] }
-  | { kind: "connect"; endpoint: string };
+  { kind: "launch"; executable: string; args: string[] } | { kind: "connect"; endpoint: string };
 
 /**
  * Finds a Chromium build: explicit path, PATH, the macOS app bundles, then
