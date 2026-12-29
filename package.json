@@ -28,7 +28,7 @@
     "reader:android:test": "bun apps/reader/android/package.ts --test && bun apps/reader/android/device.ts"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.11",
+    "@biomejs/biome": "^2.6.12",
     "@types/bun": "^1.5.0",
     "typescript": "^7.1.2"
   }
