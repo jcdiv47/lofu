@@ -16,8 +16,8 @@ import javax.crypto.spec.GCMParameterSpec;
 
 /**
  * Only the Android integration; all application UI and sync live in App.tsx.
- * It sits in nsh's package because the standalone limits and the packaged
- * bundle's loader are package-private (nsh 0.5.0). The app loads its TSX
+ * It sits in nsh's package because the standalone limits are
+ * package-private (nsh 0.12.0). The app loads its TSX
  * bundle with Rust modules, not a Rust-root app: this build doesn't export
  * Native.runRust. Recheck this and `bun run reader:android:test` on every nsh upgrade.
  */
@@ -59,7 +59,7 @@ public final class LofuActivity extends Activity {
         // nsh also asks for the keyboard itself on a press: down again once it shows.
         getWindow().getDecorView().getViewTreeObserver().addOnGlobalLayoutListener(this::keepKeyboardAway);
         setContentView(view);
-        view.loadAssetBundle("nsh", true);
+        view.loadAssetBundle("nsh");
         receive(getIntent());
     }
 

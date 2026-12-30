@@ -32,7 +32,7 @@ public class NshView extends android.view.View {
  public NshView(android.content.Context c) { super(c); }
  public interface HostHandler { void handle(Object data, NshHostReply reply); }
  public void handle(String n, HostHandler h) {} public boolean send(String n, Object d) { return true; }
- public void useStandaloneLimits() {} public boolean loadAssetBundle(String s, boolean p) { return true; }
+ public void useStandaloneLimits() {} public boolean loadAssetBundle(String s) { return true; }
  public boolean handleBack() { return false; } public void destroy() {}
 }`,
   );

@@ -1,5 +1,6 @@
-import { createRichEditor, type RichNodeJSON, StarterKit, TableKit } from "nsh/base";
+import { createRichEditor, type RichNodeJSON, TableKit } from "nsh/base";
 import { expect, test } from "nsh/test";
+import { articleKit } from "./lib/articleKit";
 import { indexDoc } from "./lib/docIndex";
 import { isFootnoteNumber, numberFootnotes, raiseFootnotes } from "./lib/footnotes";
 import { mathMarks, pictureKey, protectMath, type Run, typeset, typesetMath } from "./lib/math";
@@ -11,7 +12,7 @@ const doc = (markdown: string, pictures?: Parameters<typeof typesetMath>[2]) => 
   const parsed = createRichEditor({
     content: numberFootnotes(math.markdown),
     format: "markdown",
-    extensions: [StarterKit, TableKit, ...mathMarks],
+    extensions: [articleKit, TableKit, ...mathMarks],
   }).getJSON();
   return raiseFootnotes(typesetMath(parsed, math.formulas, pictures));
 };

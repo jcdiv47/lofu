@@ -1,10 +1,11 @@
-import { createRichEditor, starterKit } from "nsh/base";
+import { createRichEditor } from "nsh/base";
 import { expect, test } from "nsh/test";
 import type { ArticleImage } from "./lib/api";
+import { articleKit } from "./lib/articleKit";
 import { placeImages } from "./screens/Reader";
 
 const doc = (markdown: string) =>
-  createRichEditor({ content: markdown, format: "markdown", plugins: [starterKit()] }).getJSON();
+  createRichEditor({ content: markdown, format: "markdown", extensions: [articleKit] }).getJSON();
 
 const imageAttrs = (d: ReturnType<typeof doc>) => {
   const out: Record<string, unknown>[] = [];
@@ -82,4 +83,18 @@ test("a paragraph of pictures only is marked, so its line takes the picture's he
   expect(aligns).toEqual(["right", null]);
   // The parsed document is kept as it was.
   expect((d.content ?? []).map((n) => n.attrs?.textAlign ?? null)).toEqual([null, null]);
+});
+
+test("a picture inside a sentence doesn't split it, and a linked one keeps its link", () => {
+  const d = doc(
+    "Before ![a](https://x.test/a.png) after.\n\n[![b](https://x.test/b.png)](https://x.test/)",
+  );
+  const [sentence, linked] = d.content ?? [];
+  expect(sentence?.content?.map((n) => n.type)).toEqual(["text", "image", "text"]);
+  expect(linked?.type).toBe("paragraph");
+  expect(linked?.content?.[0]?.marks?.[0]?.attrs?.href).toBe("https://x.test/");
+  // Nor when the reader gives an editor the document it made (formulas are placed in it).
+  const ed = createRichEditor({ content: "", format: "markdown", extensions: [articleKit] });
+  ed.setContent(d, "json");
+  expect(ed.getJSON().content?.[0]).toEqual(sentence);
 });
