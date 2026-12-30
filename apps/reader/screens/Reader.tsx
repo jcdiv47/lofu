@@ -29,7 +29,6 @@ import {
   type RichEditorSelection,
   type RichEditorSession,
   type RichNodeJSON,
-  StarterKit,
   TableKit,
 } from "nsh/base";
 import { isAvailable, Menu } from "nsh/desktop";
@@ -76,6 +75,7 @@ import {
   type Highlight,
   OfflineError,
 } from "../lib/api";
+import { articleKit } from "../lib/articleKit";
 import {
   fetchArticle,
   type Kept,
@@ -698,7 +698,7 @@ export function Reader(props: {
       format: "markdown",
       editable: false,
       extensions: [
-        StarterKit,
+        articleKit,
         TableKit.configure({ table: { resizable: false } }),
         ...mathMarks,
         ...headExtensions,

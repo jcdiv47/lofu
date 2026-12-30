@@ -1,12 +1,7 @@
-import {
-  createRichEditor,
-  insertContentAt,
-  type RichNodeJSON,
-  StarterKit,
-  TableKit,
-} from "nsh/base";
+import { createRichEditor, insertContentAt, type RichNodeJSON, TableKit } from "nsh/base";
 import { expect, test } from "nsh/test";
 import { findQuote, quoteAt } from "../../packages/shared/src/anchor";
+import { articleKit } from "./lib/articleKit";
 import { indexDoc, nodeSize } from "./lib/docIndex";
 import { isFootnoteNumber, numberFootnotes, raiseFootnotes } from "./lib/footnotes";
 import { compactCells, paginate } from "./screens/Reader";
@@ -18,7 +13,7 @@ const doc = (markdown: string) =>
       createRichEditor({
         content: numberFootnotes(markdown),
         format: "markdown",
-        extensions: [StarterKit, TableKit],
+        extensions: [articleKit, TableKit],
       }).getJSON(),
     ),
   );
@@ -116,7 +111,7 @@ test("a long article is shown in pages that add up to the whole, positions uncha
   for (const page of pages) expect(page.length > 0).toBe(true);
 
   // Laid out as the reader does: the first page, then the others at the end.
-  const ed = createRichEditor({ content: "", format: "markdown", extensions: [StarterKit] });
+  const ed = createRichEditor({ content: "", format: "markdown", extensions: [articleKit] });
   ed.setContent({ ...whole, content: pages[0] }, "json");
   let end = (pages[0] ?? []).reduce((n, b) => n + nodeSize(b), 0);
   for (const page of pages.slice(1)) {
