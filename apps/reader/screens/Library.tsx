@@ -4,7 +4,6 @@ import {
   computed,
   effect,
   fontScale,
-  type InputRef,
   keyboardFrame,
   List,
   platform,
@@ -18,6 +17,16 @@ import {
   type ViewRef,
 } from "nsh";
 import { Menu } from "nsh/desktop";
+import {
+  Button,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  Empty as EmptyState,
+  EmptyTitle,
+  type InputRef,
+  Toggle,
+} from "nsh-ui";
 import { hasQuery, parseQuery } from "../../../packages/shared/src/query";
 import {
   BookmarkCard,
@@ -54,9 +63,7 @@ import { SwipeRow, swipeable } from "../components/SwipeRow";
 import {
   BottomEdge,
   FOOT_H,
-  focusRing,
   footBottom,
-  GlassTint,
   Icon,
   IconButton,
   RoundGlassButton,
@@ -74,7 +81,7 @@ import {
   searchTerms,
   without,
 } from "../lib/filters";
-import { glass, look } from "../lib/look";
+import { look } from "../lib/look";
 import {
   coverSize,
   prefs,
@@ -201,32 +208,36 @@ function Empty(props: {
     }
   };
   return (
-    <View
-      class={`items-center gap-1.5 px-8 ${props.wide ? "flex-1 justify-center" : "pt-16"}`}
-      style={props.wide ? { minHeight: 360 } : undefined}
+    <EmptyState class={props.wide ? "min-h-90" : "pt-16"}>
+      <EmptyHeader>
+        <If when={"icon" in text()}>
+          <EmptyMedia variant="icon">
+            <Icon name="inbox" size={24} />
+          </EmptyMedia>
+        </If>
+        <EmptyTitle>{text().title}</EmptyTitle>
+        <EmptyDescription>{text().body}</EmptyDescription>
+      </EmptyHeader>
+    </EmptyState>
+  );
+}
+
+/** What a filter leaves out, as a chip: its × drops it. */
+function FilterPart(props: { label: string; testID: string; onRemove: () => void }) {
+  return (
+    <Button
+      variant="secondary"
+      size="xs"
+      accessibilityLabel={`Remove filter ${props.label}`}
+      testID={props.testID}
+      onPress={() => props.onRemove()}
+      // A tag's name (64 characters at most) stops here.
+      class="max-w-55 shrink-0"
+      labelClass="truncate"
     >
-      <If when={"icon" in text() && !props.wide}>
-        <View style={{ marginBottom: 10 }}>
-          <Icon name="inbox" size={42} class="tint-ink-faint" />
-        </View>
-      </If>
-      <Text
-        class={props.wide ? "text-ink-soft" : "text-ink"}
-        style={{ fontSize: props.wide ? 15 : 17, fontWeight: "600" }}
-      >
-        {text().title}
-      </Text>
-      <Text
-        class="text-center text-ink-faint"
-        style={{
-          fontSize: props.wide ? 13 : 15,
-          lineHeight: props.wide ? 17 : 20,
-          maxWidth: props.wide ? 380 : 300,
-        }}
-      >
-        {text().body}
-      </Text>
-    </View>
+      {props.label}
+      <Icon name="close" size={10} />
+    </Button>
   );
 }
 
@@ -579,8 +590,8 @@ export function Library(props: {
       >
         {/*
           The chips scroll sideways when there are more than the window has
-          room for, and a tag's (64 characters at most) stops at 220: the
-          count and Clear stay in reach, and each chip keeps its words.
+          room for: the count and Clear stay in reach, and each chip keeps
+          its words.
         */}
         <Scroll
           horizontal
@@ -590,22 +601,11 @@ export function Library(props: {
         >
           <Each of={filterParts(filter())} key={(p) => p.key}>
             {(p) => (
-              <View
-                role="button"
-                accessibilityLabel={`Remove filter ${p().label}`}
+              <FilterPart
+                label={p().label}
                 testID={`filter-chip-${p().key}`}
-                onPress={() => filter.set(without(filter(), p().key))}
-                class={`h-6 shrink-0 flex-row items-center gap-1 rounded-full bg-stamp-soft px-2.5 active:opacity-60 ${focusRing}`}
-                style={{ maxWidth: 220 }}
-              >
-                <Text
-                  class="min-w-0 shrink truncate text-stamp"
-                  style={{ fontSize: 13, lineHeight: 16 }}
-                >
-                  {p().label}
-                </Text>
-                <Icon name="close" size={9} class="tint-stamp" />
-              </View>
+                onRemove={() => filter.set(without(filter(), p().key))}
+              />
             )}
           </Each>
         </Scroll>
@@ -617,17 +617,16 @@ export function Library(props: {
           {searching() ? "" : `${items().length.toLocaleString()} shown`}
         </Text>
         <View class="flex-1" />
-        <View
-          role="button"
+        <Button
+          variant="link"
+          size="xs"
           accessibilityLabel="Clear filter"
           testID="filter-clear"
           onPress={() => filter.set(NO_FILTER)}
-          class={`shrink-0 rounded-md px-1 active:opacity-60 ${focusRing}`}
+          class="shrink-0"
         >
-          <Text class="text-action-info" style={{ fontSize: 13, lineHeight: 16 }}>
-            Clear
-          </Text>
-        </View>
+          Clear
+        </Button>
       </View>
     </If>
   );
@@ -858,24 +857,14 @@ export function Library(props: {
         >
           <Each of={box.pills()} key={(r) => r.key}>
             {(r) => (
-              <View
-                role="button"
-                accessibilityLabel={r().label}
-                accessibilityState={{ checked: !!r().checked }}
+              <Toggle
+                variant="outline"
+                pressed={!!r().checked}
                 testID={`pill-${r().key}`}
-                onPress={() => box.pick(r())}
-                class={`flex-row items-center gap-1.5 rounded-full px-3.5 active:opacity-60 ${
-                  r().checked ? "bg-stamp" : ""
-                }`}
-                style={{
-                  height: PILL_H,
-                  borderCurve: "continuous",
-                  ...(r().checked ? {} : glass()),
-                }}
+                onChange={() => box.pick(r())}
+                class="px-3.5"
+                style={{ height: PILL_H }}
               >
-                <If when={!r().checked}>
-                  <GlassTint />
-                </If>
                 {/* A tag's pill is its name alone (`#rust`) until it's on. */}
                 <If when={r().checked ? "check" : r().icon}>
                   {(icon) => (
@@ -883,17 +872,12 @@ export function Library(props: {
                       name={icon()}
                       size={14}
                       color={r().checked ? undefined : r().tint}
-                      class={r().checked ? "tint-on-fill" : "tint-ink-soft"}
+                      class={r().checked ? "tint-primary" : "tint-ink-soft"}
                     />
                   )}
                 </If>
-                <Text
-                  class={r().checked ? "text-on-fill" : "text-ink"}
-                  style={{ fontSize: 15, fontWeight: "500" }}
-                >
-                  {r().label}
-                </Text>
-              </View>
+                {r().label}
+              </Toggle>
             )}
           </Each>
         </Scroll>
@@ -933,20 +917,11 @@ export function Library(props: {
       >
         <Each of={filterParts(filter())} key={(p) => p.key}>
           {(p) => (
-            <View
-              role="button"
-              accessibilityLabel={`Remove filter ${p().label}`}
+            <FilterPart
+              label={p().label}
               testID={`filter-chip-${p().key}`}
-              onPress={() => filter.set(without(filter(), p().key))}
-              // 44 points to the finger, 32 to the eye.
-              hitSlop={{ top: 6, bottom: 6 }}
-              class={`h-8 flex-row items-center gap-1.5 rounded-full bg-selected pr-2.5 pl-3 active:opacity-60 ${focusRing}`}
-            >
-              <Text class="text-ink" style={{ fontSize: 14, fontWeight: "500" }}>
-                {p().label}
-              </Text>
-              <Icon name="close" size={12} />
-            </View>
+              onRemove={() => filter.set(without(filter(), p().key))}
+            />
           )}
         </Each>
         <Text

@@ -12,8 +12,8 @@ type Indexed = Omit<SuggestSection, "rows"> & {
 /**
  * The panel under the search box, as the system's suggestions: sections of
  * rows, each an icon, a name and a count, time or place on the right, or a
- * check while a filter row is on; the row the arrow keys are on is lit in
- * the selection's blue.
+ * check while a filter row is on; the row the arrow keys are on is lit as a
+ * menu's.
  */
 export function SearchSuggestions(props: {
   /** The search field (the web), or its frame in the window (the Mac's toolbar). */
@@ -48,10 +48,10 @@ export function SearchSuggestions(props: {
     >
       <View
         testID="search-suggestions"
-        class="overflow-hidden rounded-xl border border-rule bg-card-hover"
+        class="overflow-hidden rounded-(--popover-radius) border border-border bg-popover"
         style={{ width: props.width ?? 300, boxShadow: look().popupShadow }}
       >
-        <Scroll style={{ maxHeight: 460 }} contentClass="p-1">
+        <Scroll style={{ maxHeight: 460 }} contentClass="p-1.5">
           <Each of={sections()} key={(s) => s.key}>
             {(s, si) => (
               <View class={si() > 0 ? "mt-1" : ""}>
@@ -86,37 +86,26 @@ export function SearchSuggestions(props: {
                         ...(r().row.checked === undefined ? {} : { checked: r().row.checked }),
                       }}
                       testID={`suggest-${r().row.key}`}
-                      class={`flex-row items-center gap-2 rounded-md px-2 ${focusRing} ${
-                        r().index === props.active() ? "bg-action-info" : "hover:bg-selected"
+                      class={`flex-row items-center gap-2 rounded-[9px] px-2 ${focusRing} ${
+                        r().index === props.active() ? "bg-accent" : "hover:bg-accent"
                       }`}
-                      style={{ height: 24 }}
+                      style={{ height: 28 }}
                       onMouseEnter={() => props.onActive(r().index)}
                       onPress={() => props.onPick(r().row)}
                     >
                       {/* A tag has no icon (its `#` is in the label): its space keeps the labels in line. */}
                       <If when={r().row.icon} else={<View style={{ width: 14 }} />}>
-                        {(icon) => (
-                          <Icon
-                            name={icon()}
-                            size={14}
-                            color={r().index === props.active() ? undefined : r().row.tint}
-                            class={r().index === props.active() ? "tint-on-fill" : "tint-ink-soft"}
-                          />
-                        )}
+                        {(icon) => <Icon name={icon()} size={14} color={r().row.tint} />}
                       </If>
                       <Text
-                        class={`min-w-0 flex-1 truncate ${
-                          r().index === props.active() ? "text-on-fill" : "text-ink"
-                        }`}
+                        class="min-w-0 flex-1 truncate text-popover-foreground"
                         style={{ fontSize: 13 }}
                       >
                         {r().row.label}
                       </Text>
                       <If when={r().row.detail}>
                         <Text
-                          class={
-                            r().index === props.active() ? "text-on-fill/80" : "text-ink-faint"
-                          }
+                          class="text-muted-foreground"
                           style={{ fontSize: 12, fontVariant: ["tabular-nums"] }}
                         >
                           {r().row.detail}
@@ -126,11 +115,7 @@ export function SearchSuggestions(props: {
                         <Icon name="enter" size={13} class="tint-ink-faint" />
                       </If>
                       <If when={r().row.checked}>
-                        <Icon
-                          name="check"
-                          size={13}
-                          class={r().index === props.active() ? "tint-on-fill" : "tint-stamp"}
-                        />
+                        <Icon name="check" size={13} class="tint-primary" />
                       </If>
                     </View>
                   )}

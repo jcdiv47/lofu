@@ -19,7 +19,6 @@ import {
 } from "nsh";
 import {
   createRichEditor,
-  Dialog,
   defineExtension,
   insertContentAt,
   link,
@@ -33,6 +32,21 @@ import {
   TableKit,
 } from "nsh/base";
 import { isAvailable, Menu } from "nsh/desktop";
+import {
+  Button,
+  Card,
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+  Popover,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  Spinner,
+} from "nsh-ui";
 import { findQuote, quoteAt } from "../../../packages/shared/src/anchor";
 import unreadableIcon from "../assets/icons/unreadable.svg";
 import { BookmarkDropdown } from "../components/BookmarkMenu";
@@ -42,9 +56,9 @@ import {
   ScrollEdge,
   SystemGlassButton,
 } from "../components/native";
+import { PhoneSheet, SheetHeader } from "../components/Sheet";
 import {
   footBottom,
-  GlassButton,
   GlassGroup,
   GlassTint,
   Icon,
@@ -923,12 +937,12 @@ export function Reader(props: {
     }
   };
 
-  const menuButton = (label: string, onPress: () => void) => (
-    <View onPress={onPress} role="button" class="px-3.5 py-2.5 active:opacity-60">
-      <Text class="text-ink" style={{ fontSize: 14, fontWeight: "600" }}>
-        {label}
-      </Text>
-    </View>
+  /** A bubble over the text, with the one thing it does. */
+  const bubbleButton = (label: string, onPress: () => void) => (
+    // Over the article, which would lend it the reading serif.
+    <Button variant="outline" labelStyle={{ fontFamily: "system-ui" }} onPress={onPress}>
+      {label}
+    </Button>
   );
 
   /** iOS: the system's glass for the selection's Highlight, where its edit menu has none. */
@@ -941,13 +955,16 @@ export function Reader(props: {
       // iOS: Highlight is in the system's menu over the selection; the
       // desktops have the toolbar's highlighter and the text's menu.
       if (nativeEditMenu || props.wide) return undefined;
-      if (iosGlass) return <GlassButton label="Highlight" onPress={addHighlight} />;
-      return (
-        <View class="flex-row rounded-full px-1" style={{ ...glass(), borderCurve: "continuous" }}>
-          <GlassTint />
-          {menuButton("Highlight", addHighlight)}
-        </View>
-      );
+      if (iosGlass)
+        return (
+          <SystemGlassButton
+            title="Highlight"
+            label="Highlight"
+            tint={look().ink}
+            onPress={addHighlight}
+          />
+        );
+      return bubbleButton("Highlight", () => void addHighlight());
     }
     const hit = underCaret();
     if (!hit) return undefined;
@@ -964,12 +981,7 @@ export function Reader(props: {
         />
       );
     }
-    return (
-      <View class="flex-row rounded-full px-1" style={{ ...glass(), borderCurve: "continuous" }}>
-        <GlassTint />
-        {menuButton("Remove Highlight", () => removeHighlight(hit))}
-      </View>
-    );
+    return bubbleButton("Remove Highlight", () => void removeHighlight(hit));
   };
 
   /** "2 highlights · 1 not found": the phone's capsule. */
@@ -1368,18 +1380,16 @@ export function Reader(props: {
           <If when={!native}>
             <GlassGroup>
               <If when={orphans().length}>
-                <View
-                  role="button"
+                <Button
+                  variant="secondary"
+                  size="sm"
                   accessibilityLabel="Highlights not found"
                   testID="highlight-count"
-                  onPress={(e) => showOrphans(e?.pagePosition)}
-                  class="h-[26px] flex-row items-center gap-1.5 rounded-full bg-selected px-2.5 active:opacity-60"
+                  onPress={(e) => showOrphans(e.pagePosition)}
                 >
                   <Icon name="note" size={14} />
-                  <Text class="text-ink-soft" style={{ fontSize: 13 }}>
-                    {`${orphans().length} not found`}
-                  </Text>
-                </View>
+                  {`${orphans().length} not found`}
+                </Button>
               </If>
               <If when={canHighlight()}>
                 <IconButton
@@ -1465,8 +1475,8 @@ const quoted = (h: Highlight) => `“${h.quote.trim()}”`;
 
 /**
  * The desktops: the highlights the text has lost, in a popover under the
- * toolbar's "N not found", to keep or remove together. `x`: where the
- * popover's right edge goes, from the page's left.
+ * toolbar's "N not found", to keep or remove together. It hangs from a point
+ * of the page (`right`, `top`), as the Mac's button is its window's.
  */
 function LostPopover(props: {
   lost: Highlight[];
@@ -1476,46 +1486,54 @@ function LostPopover(props: {
   onRemove: () => void;
 }) {
   const n = () => props.lost.length;
+  const anchor = signal<ViewRef | null>(null);
   return (
     <>
-      {/* A press anywhere else closes it, as a popover does. */}
-      <View class="absolute inset-0" onPress={props.onKeep} />
       <View
-        testID="lost-highlights"
-        role="dialog"
-        accessibilityLabel={`${n()} highlight${n() === 1 ? " isn't" : "s aren't"} in the text`}
-        class="absolute gap-2.5 rounded-[14px] border border-rule bg-card-hover p-4"
-        style={{ top: props.top, right: props.right, width: 340, boxShadow: look().popupShadow }}
+        ref={(r) => anchor.set(r)}
+        class="absolute"
+        style={{ top: props.top, right: props.right, width: 1, height: 1, pointerEvents: "none" }}
+      />
+      <Popover
+        open={!!anchor()}
+        anchor={anchor()}
+        align="end"
+        onOpenChange={(e) => {
+          if (!e.open) props.onKeep();
+        }}
+        class="w-85 gap-2.5"
       >
-        <Text class="text-ink" style={{ fontSize: 13, lineHeight: 16, fontWeight: "600" }}>
-          {n() === 1 ? "A highlight isn't in the text" : `${n()} highlights aren't in the text`}
-        </Text>
-        <Text class="-mt-1 text-ink-faint" style={{ fontSize: 12, lineHeight: 16 }}>
-          The page changed since {n() === 1 ? "it was" : "they were"} made.
-        </Text>
-        <Scroll style={{ maxHeight: 320 }} contentClass="gap-2.5">
-          {props.lost.map((h) => (
-            <View class="rounded-md p-2" style={{ backgroundColor: `${look().highlight}59` }}>
-              <Text
-                class="text-ink"
-                style={{ fontFamily: fonts.serif, fontSize: 14, lineHeight: 20 }}
-              >
-                {quoted(h)}
-              </Text>
-            </View>
-          ))}
-        </Scroll>
-        <View class="flex-row justify-end gap-2 pt-0.5">
-          <Pill label="Keep" size="small" quiet onPress={props.onKeep} />
-          <Pill
-            label={n() === 1 ? "Remove it" : "Remove them"}
-            size="small"
-            destructive
-            testID="remove-lost"
-            onPress={props.onRemove}
-          />
+        <View testID="lost-highlights" class="gap-2.5">
+          <PopoverHeader>
+            <PopoverTitle>
+              {n() === 1 ? "A highlight isn't in the text" : `${n()} highlights aren't in the text`}
+            </PopoverTitle>
+            <PopoverDescription>
+              {`The page changed since ${n() === 1 ? "it was" : "they were"} made.`}
+            </PopoverDescription>
+          </PopoverHeader>
+          <Scroll style={{ maxHeight: 320 }} contentClass="gap-2.5">
+            {props.lost.map((h) => (
+              <View class="rounded-md bg-highlight/35 p-2">
+                <Text
+                  class="text-popover-foreground"
+                  style={{ fontFamily: fonts.serif, fontSize: 14, lineHeight: 20 }}
+                >
+                  {quoted(h)}
+                </Text>
+              </View>
+            ))}
+          </Scroll>
+          <View class="flex-row justify-end gap-2">
+            <Button variant="outline" size="sm" onPress={props.onKeep}>
+              Keep
+            </Button>
+            <Button variant="destructive" size="sm" testID="remove-lost" onPress={props.onRemove}>
+              {n() === 1 ? "Remove it" : "Remove them"}
+            </Button>
+          </View>
         </View>
-      </View>
+      </Popover>
     </>
   );
 }
@@ -1560,56 +1578,29 @@ function LostSheet(props: {
 }) {
   const n = () => props.lost.length;
   return (
-    <Dialog
+    <PhoneSheet
       open={props.open && n() > 0}
-      presentation="pageSheet"
+      label="Highlights not found"
       detents={["medium", "large"]}
-      grabber
-      onOpenChange={(e) => {
-        if (!e.open) props.onDone();
-      }}
-      backdropClass={platform.os === "ios" ? undefined : "bg-black/30"}
-      class={
-        platform.os === "ios"
-          ? "flex-1 bg-paper"
-          : "mt-auto w-full overflow-hidden rounded-t-[28px] bg-paper"
-      }
-      style={platform.os === "ios" ? undefined : { height: "55%" }}
+      onClose={props.onDone}
     >
-      <View testID="lost-highlights" class="flex-row items-center px-4 pt-5 pb-3">
-        <View style={{ width: 76 }} />
-        <Text
-          class="flex-1 text-center text-ink"
-          style={{ fontFamily: fonts.serif, fontSize: 17, fontWeight: "600" }}
-        >
-          {`${n()} Not Found`}
-        </Text>
-        <View style={{ width: 76 }} class="items-end">
-          <View
-            role="button"
-            accessibilityLabel="Done"
-            testID="lost-done"
-            onPress={props.onDone}
-            class="h-10 justify-center rounded-full bg-card px-4 active:opacity-70"
-            style={{ boxShadow: look().glassShadow }}
-          >
-            <Text class="text-stamp" style={{ fontSize: 17, fontWeight: "600" }}>
-              Done
-            </Text>
-          </View>
-        </View>
+      <View testID="lost-highlights">
+        <SheetHeader
+          title={`${n()} Not Found`}
+          confirm={{ label: "Done", testID: "lost-done", onPress: props.onDone }}
+        />
       </View>
       <Scroll class="flex-1" contentClass="gap-3 px-4 pb-10">
         {props.lost.map((h) => (
           <SwipeAway label="Remove" onRemove={() => props.onRemove(h)}>
-            <View class="rounded-[20px] bg-card px-5 py-4">
+            <Card class="p-5">
               <Text
-                class="text-ink"
+                class="text-card-foreground"
                 style={{ fontFamily: fonts.serif, fontSize: 18, lineHeight: 26 }}
               >
                 {quoted(h)}
               </Text>
-            </View>
+            </Card>
           </SwipeAway>
         ))}
         <Text class="px-5 text-ink-faint" style={{ fontSize: 13, lineHeight: 18 }}>
@@ -1617,79 +1608,43 @@ function LostSheet(props: {
           one.
         </Text>
       </Scroll>
-    </Dialog>
+    </PhoneSheet>
   );
 }
 
 /** Phones: a highlight's card over it, with its quote, Copy and Remove Highlight. */
 function HighlightCard(props: { quote: string; onCopy: () => void; onRemove: () => void }) {
-  const button = (label: string, onPress: () => void, testID: string) => (
-    <View
-      role="button"
-      accessibilityLabel={label}
-      testID={testID}
-      onPress={onPress}
-      class="h-11 items-center justify-center rounded-full bg-paper-deep active:opacity-60"
-    >
-      <Text class="text-stamp" style={{ fontFamily: "system-ui", fontSize: 15 }}>
-        {label}
-      </Text>
-    </View>
-  );
   return (
-    <View
+    <Card
       testID="highlight-card"
-      class="gap-3 rounded-[24px] bg-card p-4"
+      class="gap-3 p-4"
       style={{ width: 262, boxShadow: look().menuShadow, borderCurve: "continuous" }}
     >
       <Text
-        class="px-1 text-ink"
+        class="px-1 text-card-foreground"
         // Over the article, which would lend it the reading serif.
         style={{ fontFamily: "system-ui", fontSize: 16, lineHeight: 21, numberOfLines: 4 }}
       >
         {`“${props.quote.trim()}”`}
       </Text>
-      {button("Copy", props.onCopy, "copy-highlight")}
-      {button("Remove Highlight", props.onRemove, "remove-highlight")}
-    </View>
-  );
-}
-
-/** A capsule of the app's: the accent filled (`primary`), else on the card. */
-function Pill(props: {
-  label: string;
-  onPress: () => void;
-  primary?: boolean;
-  testID?: string;
-  size?: "small" | "regular";
-  /** On a quiet fill (Keep). */
-  quiet?: boolean;
-  /** The label in the accent (Remove), on a quiet fill. */
-  destructive?: boolean;
-}) {
-  const small = props.size === "small";
-  return (
-    <View
-      role="button"
-      accessibilityLabel={props.label}
-      testID={props.testID}
-      onPress={props.onPress}
-      class={`items-center justify-center rounded-full active:opacity-70 ${
-        props.primary
-          ? "bg-stamp"
-          : props.destructive || props.quiet
-            ? "bg-selected"
-            : "border border-rule bg-card"
-      }`}
-      style={{ height: small ? 28 : 36, paddingHorizontal: small ? 14 : 16 }}
-    >
-      <Text
-        class={props.primary ? "text-on-fill" : props.destructive ? "text-stamp" : "text-ink"}
-        style={{ fontSize: small ? 13 : 15, fontWeight: "500" }}
+      <Button
+        variant="secondary"
+        testID="copy-highlight"
+        labelStyle={{ fontFamily: "system-ui" }}
+        onPress={props.onCopy}
       >
-        {props.label}
-      </Text>
-    </View>
+        Copy
+      </Button>
+      <Button
+        variant="secondary"
+        testID="remove-highlight"
+        labelClass="text-destructive"
+        labelStyle={{ fontFamily: "system-ui" }}
+        onPress={props.onRemove}
+      >
+        Remove Highlight
+      </Button>
+    </Card>
   );
 }
 
@@ -1708,80 +1663,47 @@ function Unavailable(props: {
   onOriginal: () => void;
 }) {
   const loading = () => props.status === "Loading…";
+  /** Phones say it as the system's "content unavailable" view does. */
+  const phoneFailed = () => props.failed && !props.wide;
   return (
-    <View
-      class="flex-1 items-center justify-center px-10"
-      style={{ paddingBottom: props.wide ? 40 : 140 }}
-    >
-      <If
-        when={props.failed && !props.wide}
-        else={
-          <View class="items-center gap-4" style={{ maxWidth: 420 }}>
-            <Text
-              class="text-center text-ink-soft"
-              style={
-                props.wide && !loading()
-                  ? { fontFamily: fonts.serif, fontSize: 19, lineHeight: 25, fontWeight: "600" }
-                  : { fontSize: 15, lineHeight: 21 }
-              }
-            >
-              {props.status}
-            </Text>
-            <If when={!loading()}>
-              <View class="flex-row items-center gap-2">
-                <If when={props.failed}>
-                  <Pill
-                    label="Try reading it again"
-                    primary
-                    size="small"
-                    testID="retry"
-                    onPress={props.onRetry}
-                  />
-                </If>
-                <Pill
-                  label="Open original"
-                  size="small"
-                  testID="open-original"
-                  onPress={props.onOriginal}
-                />
-              </View>
-            </If>
-          </View>
-        }
-      >
-        {/* Phones: as the system's "content unavailable" view. */}
-        <View class="items-center">
-          <Image
-            src={unreadableIcon}
-            class="tint-ink-faint"
-            style={{ width: 52, height: 60 }}
-            accessibilityElementsHidden
-          />
-          <Text
-            class="pt-[18px] text-center text-ink"
-            style={{ fontSize: 22, lineHeight: 28, fontWeight: "700" }}
-          >
-            lofu Couldn't Read This Page
-          </Text>
-          <Text class="pt-2 text-center text-ink-soft" style={{ fontSize: 15, lineHeight: 21 }}>
+    <Empty style={{ paddingBottom: props.wide ? 40 : 140 }}>
+      <EmptyHeader>
+        <If when={loading()}>
+          <EmptyMedia>
+            <Spinner />
+          </EmptyMedia>
+        </If>
+        <If when={props.failed}>
+          <EmptyMedia>
+            <Image
+              src={unreadableIcon}
+              class="tint-ink-faint"
+              style={{ width: 52, height: 60 }}
+              accessibilityElementsHidden
+            />
+          </EmptyMedia>
+        </If>
+        <EmptyTitle>{phoneFailed() ? "lofu Couldn't Read This Page" : props.status}</EmptyTitle>
+        <If when={phoneFailed()}>
+          <EmptyDescription>
             {`${props.reason ? `${props.reason}\n\n` : ""}Pages behind a login save in full from the browser extension.`}
-          </Text>
-          <View class="pt-[22px]">
-            <Pill label="Try Reading It Again" primary testID="retry" onPress={props.onRetry} />
+          </EmptyDescription>
+        </If>
+      </EmptyHeader>
+      <If when={!loading()}>
+        <EmptyContent>
+          <View class="flex-row flex-wrap justify-center gap-2">
+            <If when={props.failed}>
+              <Button testID="retry" onPress={props.onRetry}>
+                Try reading it again
+              </Button>
+            </If>
+            <Button variant="outline" testID="open-original" onPress={props.onOriginal}>
+              Open original
+            </Button>
           </View>
-          <View
-            role="button"
-            accessibilityLabel="Open Original"
-            testID="open-original"
-            onPress={props.onOriginal}
-            class="pt-4 active:opacity-60"
-          >
-            <Text class="text-stamp" style={{ fontSize: 15, lineHeight: 20 }}>
-              Open Original
-            </Text>
-          </View>
-        </View>
+        </EmptyContent>
       </If>
-    </View>
+    </Empty>
   );
 }

@@ -1,5 +1,5 @@
-import { type InputRef, type JSX, View, type ViewRef } from "nsh";
-import { Input } from "nsh/base";
+import { type JSX, View, type ViewRef } from "nsh";
+import { Input, InputGroup, InputGroupAddon, InputGroupButton, type InputRef } from "nsh-ui";
 import { glass, look } from "../lib/look";
 import { NativeSearchField, nativeSearchField } from "./native";
 import { GlassTint, Icon } from "./ui";
@@ -51,38 +51,44 @@ export function SearchField(props: {
   return (
     <View
       ref={(r) => props.boxRef?.(r)}
-      class={`flex-row items-center rounded-full ${big ? "gap-2.5 px-4" : "gap-2 px-3.5"}`}
+      class="justify-center rounded-full"
       style={{ ...glass(), borderCurve: "continuous", height: props.height ?? 40 }}
     >
       <GlassTint />
-      <Icon name="search" size={big ? 17 : 14} class="tint-ink-soft" />
-      <Input
-        testID={props.testID ?? "search"}
-        ref={(r) => props.inputRef?.(r)}
-        autoFocus={props.autoFocus}
-        value={props.value()}
-        placeholder={props.placeholder}
-        autoCapitalize="none"
-        autoCorrect={false}
-        returnKeyType="search"
-        onChange={({ value }) => props.onChange(value)}
-        onSubmit={({ text }) => props.onSubmit?.(text)}
-        onFocus={() => props.onFocus?.()}
-        onBlur={() => props.onBlur?.()}
-        class="flex-1 text-ink placeholder:text-ink-faint"
-        style={{ fontSize: big ? 17 : 13.5 }}
-      />
-      {props.trailing}
-      <If when={props.value()}>
-        <View
-          role="button"
-          accessibilityLabel="Clear search"
-          onPress={() => props.onChange("")}
-          class={`items-center justify-center rounded-full active:opacity-60 ${big ? "h-6 w-6" : "h-5 w-5"} bg-ink-faint`}
-        >
-          <Icon name="close" size={11} class="tint-field" />
-        </View>
-      </If>
+      {/* The glass is its frame. */}
+      <InputGroup variant="unstyled" size={big ? "lg" : "md"} class="px-1">
+        <InputGroupAddon>
+          <Icon name="search" size={big ? 17 : 14} />
+        </InputGroupAddon>
+        <Input
+          testID={props.testID ?? "search"}
+          role="search"
+          accessibilityLabel={props.placeholder}
+          ref={(r) => props.inputRef?.(r)}
+          autoFocus={props.autoFocus}
+          value={props.value()}
+          placeholder={props.placeholder}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="search"
+          onChange={({ value }) => props.onChange(value)}
+          onSubmit={({ value }) => props.onSubmit?.(value)}
+          onFocus={() => props.onFocus?.()}
+          onBlur={() => props.onBlur?.()}
+        />
+        <InputGroupAddon align="inlineEnd">
+          {props.trailing}
+          <If when={props.value()}>
+            <InputGroupButton
+              iconOnly
+              accessibilityLabel="Clear search"
+              onPress={() => props.onChange("")}
+            >
+              <Icon name="close" size={14} />
+            </InputGroupButton>
+          </If>
+        </InputGroupAddon>
+      </InputGroup>
     </View>
   );
 }

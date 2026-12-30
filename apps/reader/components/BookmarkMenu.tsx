@@ -1,9 +1,8 @@
-import { Text } from "nsh";
-import { ContextMenu, Menu, MenuItem, MenuSeparator } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
+import { ContextMenu, DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "nsh-ui";
 import { type BookmarkMenuOptions, bookmarkActions, hasBrowser, startsGroup } from "../lib/actions";
 import type { Bookmark } from "../lib/api";
-import { Icon, type IconName, popupSurface } from "./ui";
+import { Icon, type IconName } from "./ui";
 
 /*
  * The bookmark's menu drawn by the app, for the web build: there's no native
@@ -29,46 +28,32 @@ const iconFor: Record<string, (b: Bookmark) => IconName> = {
   delete: () => "trash",
 };
 
-const popup = (origin?: "origin-top-right") => ({
-  margin: 8,
-  ...popupSurface(origin),
-  popupClass: `min-w-[208px] ${popupSurface(origin).popupClass}`,
-});
-
 /** Made on each opening, so it reads the bookmark a recycled cell shows now. */
 function items(b: Bookmark, o?: BookmarkMenuOptions) {
   const actions = bookmarkActions(b, o);
   return actions.flatMap((a, i) => [
-    ...(startsGroup(actions, i) ? [<MenuSeparator class="mx-2 my-1 h-px bg-rule" />] : []),
-    <MenuItem
-      onSelect={a.run}
-      class="flex-row items-center gap-2.5 rounded-md px-2.5 py-1.5 hover:bg-selected focus:bg-selected"
-    >
+    ...(startsGroup(actions, i) ? [<DropdownMenuSeparator />] : []),
+    <DropdownMenuItem variant={a.destructive ? "destructive" : "default"} onSelect={a.run}>
       <Icon
         name={iconFor[a.id]?.(b) ?? "chevron"}
-        size={15}
+        size={16}
         class={
           a.destructive
-            ? "tint-stamp"
+            ? "tint-destructive"
             : a.id === "favorite" && b.favorite
               ? "tint-favorite"
               : "tint-ink-soft"
         }
       />
-      <Text
-        class={a.destructive ? "text-stamp" : "text-ink"}
-        style={{ fontSize: 13.5, lineHeight: 18 }}
-      >
-        {a.id === "move" ? `${a.label}…` : a.label}
-      </Text>
-    </MenuItem>,
+      {a.id === "move" ? `${a.label}…` : a.label}
+    </DropdownMenuItem>,
   ]);
 }
 
 /** A card's or row's menu: right click or a held finger on `trigger`. */
 export function BookmarkContextMenu(props: { b: Bookmark; trigger: JSX.Element }) {
   return (
-    <ContextMenu trigger={props.trigger} offset={2} {...popup()}>
+    <ContextMenu trigger={props.trigger} contentClass="min-w-52">
       <>{items(props.b)}</>
     </ContextMenu>
   );
@@ -81,14 +66,8 @@ export function BookmarkDropdown(props: {
   options?: BookmarkMenuOptions;
 }) {
   return (
-    <Menu
-      trigger={props.trigger}
-      placement="bottom"
-      align="end"
-      offset={6}
-      {...popup("origin-top-right")}
-    >
+    <DropdownMenu trigger={props.trigger} align="end" contentClass="min-w-52">
       <>{items(props.b, props.options)}</>
-    </Menu>
+    </DropdownMenu>
   );
 }

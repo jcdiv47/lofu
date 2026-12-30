@@ -8,10 +8,9 @@ import {
   signal,
   Text,
   View,
-  type ViewRef,
   type ViewStyle,
 } from "nsh";
-import { Button } from "nsh/base";
+import { Badge, Button } from "nsh-ui";
 import alertIcon from "../assets/icons/alert.svg";
 import allIcon from "../assets/icons/all.svg";
 import articleIcon from "../assets/icons/article.svg";
@@ -69,8 +68,7 @@ import undoIcon from "../assets/icons/undo.svg";
 import upDownIcon from "../assets/icons/updown.svg";
 import videoIcon from "../assets/icons/video.svg";
 import windowIcon from "../assets/icons/window.svg";
-import { backdropBlur, glass, hasGlass, look, monogramColors } from "../lib/look";
-import { css, curve } from "../lib/motion";
+import { backdropBlur, glass, hasGlass, monogramColors } from "../lib/look";
 import { lastSynced, offline, outbox, syncError, syncing } from "../lib/store";
 import {
   nativeControls,
@@ -172,11 +170,11 @@ export function Icon(props: { name: IconName; size?: number; color?: string; cla
   );
 }
 
-/** A square icon button for toolbars; `label` is what screen readers say. */
+/** A round icon button for toolbars, with an icon of the app's; `label` is what screen readers say. */
 export function IconButton(props: {
   name: IconName;
   label: string;
-  /** Leave it out when a `Menu` around the button opens on the press. */
+  /** Leave it out when a menu around the button opens on the press. */
   onPress?: (e?: PressEvent) => void;
   color?: string;
   /** The icon's tint, as a token's `tint-*` class. */
@@ -187,144 +185,38 @@ export function IconButton(props: {
   disabled?: boolean;
 }) {
   return (
-    <View
-      role="button"
+    <Button
+      variant="ghost"
+      iconOnly
       accessibilityLabel={props.label}
-      accessibilityState={{ disabled: !!props.disabled, selected: !!props.active }}
+      selected={!!props.active}
+      disabled={!!props.disabled}
       testID={props.testID}
-      onPress={props.onPress}
-      disabled={props.disabled}
-      class={`h-8 w-8 items-center justify-center rounded-full hover:bg-selected active:opacity-60 ${focusRing} ${
-        props.active ? "bg-selected" : ""
-      } ${props.disabled ? "opacity-35" : ""}`}
+      onPress={(e) => props.onPress?.(e)}
+      // The same with a finger: its capsule of glass is 40 tall (the hit slop makes up the rest).
+      class="size-8"
     >
       <Icon name={props.name} size={props.size ?? 17} color={props.color} class={props.iconClass} />
-    </View>
-  );
-}
-
-/**
- * The app's text buttons: `primary` (filled with the stamp: Save, Create,
- * Connect), `secondary` (a capsule on the glass of Settings' groups),
- * `destructive` (that capsule, its title red) and `cancel` (a quiet grey
- * pill beside a primary). `compact`: the Mac's dialogs' smaller buttons.
- */
-/**
- * A button's press: it gives a little under the finger (and dims, as each
- * variant says), easing back on the app's `curve.out` when let go. With
- * reduced motion it only dims.
- */
-export const press = `transition duration-150 ease-[${css(curve.out)}] motion-safe:active:scale-[0.97]`;
-
-export function ActionButton(props: {
-  label: string;
-  onPress: () => void;
-  variant?: "primary" | "secondary" | "destructive" | "cancel";
-  /** Its action runs: screen readers say so, and it shows dimmed. */
-  busy?: boolean;
-  disabled?: boolean;
-  compact?: boolean;
-  testID?: string;
-  ref?: (r: ViewRef) => void;
-}) {
-  const variant = () => props.variant ?? "primary";
-  const pad = () => (props.compact ? "px-4 py-[3px]" : "px-5 py-2.5");
-  const box = () => {
-    switch (variant()) {
-      case "primary":
-        return `rounded-full bg-stamp ${pad()} active:opacity-70`;
-      case "secondary":
-      case "destructive":
-        return "rounded-full border border-group-edge bg-control px-4 py-2 active:opacity-60";
-      default:
-        return `rounded-full bg-field ${pad()} active:opacity-60`;
-    }
-  };
-  return (
-    <Button
-      ref={props.ref}
-      testID={props.testID}
-      accessibilityLabel={props.label}
-      busy={props.busy}
-      disabled={props.disabled}
-      onPress={props.onPress}
-      class={`${box()} ${press} ${focusRing} disabled:opacity-50 ${props.busy ? "opacity-60" : ""}`}
-    >
-      <Text
-        class={
-          variant() === "primary"
-            ? "text-on-fill"
-            : variant() === "destructive"
-              ? "text-stamp"
-              : "text-ink"
-        }
-        style={{
-          fontSize:
-            props.compact || variant() === "secondary" || variant() === "destructive" ? 13.5 : 14.5,
-          fontWeight: variant() === "primary" ? "600" : "500",
-        }}
-      >
-        {props.label}
-      </Text>
     </Button>
   );
 }
-
-/** A form's text field: on the card, ruled, in the theme's ink (`<Input class={fieldClass}>`). */
-export const fieldClass =
-  "rounded-xl border border-rule bg-card px-3.5 text-ink placeholder:text-ink-faint";
-
-/** A form field's label, over it. */
-export function FieldLabel(props: { text: string }) {
-  return (
-    <Text class="text-ink-soft" style={{ fontSize: 12.5, fontWeight: "600" }}>
-      {props.text}
-    </Text>
-  );
-}
-
-/** What went wrong, under a form. */
-export function ErrorText(props: { text: string; testID?: string }) {
-  return (
-    <Text testID={props.testID} class="text-stamp" style={{ fontSize: 13.5, lineHeight: 19 }}>
-      {props.text}
-    </Text>
-  );
-}
-
-/**
- * The surface of the app's drawn popups (the web's menus, the search box's
- * suggestions): the raised card, ruled, with a lifted shadow. Reactive
- * (the shadow reads `look()`). It grows out of the corner nearest what
- * opened it (`origin`: under a trigger's start, its end, or the pointer
- * for a context menu, which opens down and to the right of it), on the
- * app's `curve.out`, and goes quicker than it came. With reduced motion it
- * only fades.
- */
-export const popupSurface = (
-  origin: "origin-top-left" | "origin-top-right" = "origin-top-left",
-) => ({
-  popupClass: `rounded-xl border border-rule bg-card-hover p-1.5 ${origin} transition duration-150 ease-[${css(curve.out)}]`,
-  popupStyle: { boxShadow: look().popupShadow },
-  popupStartingClass: "opacity-0 scale-95 motion-reduce:scale-100",
-  popupEndingClass: "opacity-0 duration-100",
-});
 
 /**
  * The sync line: a dot (red offline or failing, amber sending or syncing,
  * green up to date) and what it says (`syncStatus`).
  */
-export function SyncStatus(props: { size?: "small" | "regular"; class?: string }) {
-  const regular = () => props.size === "regular";
+export function SyncStatus(props: { class?: string }) {
   const tone = () =>
-    syncError() || offline() ? "bg-stamp" : syncing() || outbox().length ? "bg-favorite" : "bg-ok";
+    syncError() || offline() ? "destructive" : syncing() || outbox().length ? "warning" : "success";
   return (
-    <View class={`flex-row items-center ${regular() ? "gap-1.5" : "gap-2"} ${props.class ?? ""}`}>
-      <View class={`rounded-full ${tone()}`} style={{ width: 7, height: 7 }} />
-      <Text class="shrink truncate text-ink-faint" style={{ fontSize: regular() ? 13 : 12 }}>
-        {syncStatus()}
-      </Text>
-    </View>
+    <Badge
+      variant={tone()}
+      presentation="dot"
+      class={props.class}
+      labelClass="text-muted-foreground"
+    >
+      {syncStatus()}
+    </Badge>
   );
 }
 
@@ -565,52 +457,6 @@ export function RoundGlassButton(props: {
         style={{ width: d, height: d }}
       />
     </If>
-  );
-}
-
-/** A labelled button on glass ("Open in browser"), or filled with the accent when `prominent`. */
-export function GlassButton(props: {
-  label: string;
-  onPress: () => void;
-  prominent?: boolean;
-  testID?: string;
-}) {
-  if (nativeControls) {
-    return (
-      <SystemGlassButton
-        title={props.label}
-        label={props.label}
-        prominent={props.prominent}
-        tint={props.prominent ? look().stamp : look().ink}
-        testID={props.testID}
-        onPress={props.onPress}
-      />
-    );
-  }
-  return (
-    <Button
-      accessibilityLabel={props.label}
-      testID={props.testID}
-      onPress={props.onPress}
-      class={`h-10 items-center justify-center rounded-full px-5 active:opacity-70 ${focusRing} ${
-        props.prominent ? "bg-stamp" : ""
-      }`}
-      style={
-        props.prominent
-          ? { boxShadow: look().glassShadow }
-          : { ...glass(), borderCurve: "continuous" }
-      }
-    >
-      <If when={!props.prominent}>
-        <GlassTint />
-      </If>
-      <Text
-        class={props.prominent ? "text-on-fill" : "text-ink"}
-        style={{ fontSize: 14, fontWeight: "600" }}
-      >
-        {props.label}
-      </Text>
-    </Button>
   );
 }
 

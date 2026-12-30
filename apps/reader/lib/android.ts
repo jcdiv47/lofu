@@ -1,5 +1,4 @@
 import { host, platform, signal } from "nsh";
-import { BackHandler } from "nsh/mobile";
 
 /** Untrusted share text, held through first-launch connection until confirmed. */
 export const incomingShare = signal("");
@@ -20,18 +19,6 @@ export const readAndroidToken = async () => {
 export const writeAndroidToken = async (token: string) => {
   await host.call("lofu.secret.write", token);
 };
-
-/**
- * Android's back button takes `handler` while the calling component lives
- * (a menu or card drawn over the page: back closes it, not the page or app).
- */
-export function onAndroidBack(handler: () => void) {
-  if (platform.os !== "android") return;
-  BackHandler.on("press", () => {
-    handler();
-    return true;
-  });
-}
 
 /** Android: keeps the keyboard down for the read-only editor labelled `label` (`LofuActivity`). */
 export const keepAndroidKeyboardAway = (label: string) => {

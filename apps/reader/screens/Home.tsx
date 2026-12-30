@@ -11,8 +11,8 @@ import {
   untracked,
   View,
 } from "nsh";
-import { Button } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
+import { Button, Card } from "nsh-ui";
 import { EntryMenu } from "../components/ListControls";
 import { nativeScrollEdges, ScrollEdge } from "../components/native";
 import { PageList } from "../components/PageList";
@@ -175,9 +175,9 @@ export function Home(props: {
   };
 
   const group = (children: JSX.Element) => (
-    <View class="mx-4 overflow-hidden rounded-[24px] bg-card" style={{ borderCurve: "continuous" }}>
+    <Card class="mx-4 gap-0 overflow-hidden p-0" style={{ borderCurve: "continuous" }}>
       {children}
-    </View>
+    </Card>
   );
 
   /** A section's heading: its name folds it away, `action` sits at the other end. */
@@ -236,7 +236,8 @@ export function Home(props: {
   const results = () => (
     <>
       {group(
-        <Button
+        <View
+          role="button"
           accessibilityLabel={`Search bookmarks for ${query().trim()}`}
           testID="search-bookmarks"
           onPress={submit}
@@ -246,7 +247,7 @@ export function Home(props: {
           <Text class="flex-1 truncate text-ink" style={{ fontSize: 17 }}>
             {`Search bookmarks for “${query().trim()}”`}
           </Text>
-        </Button>,
+        </View>,
       )}
       <If when={libraryHits().length}>
         {label("Library")}
@@ -380,10 +381,12 @@ export function Home(props: {
               "collections",
               "Collections",
               <Button
+                variant="ghost"
+                iconOnly
                 accessibilityLabel="New collection"
                 testID="new-collection"
                 onPress={() => newCollection(props.onSelect)}
-                class={`h-9 w-9 items-center justify-center rounded-full active:opacity-60 ${focusRing}`}
+                class="size-9"
               >
                 <Icon name="plus" size={20} class="tint-ink" />
               </Button>,
@@ -561,7 +564,7 @@ const allSections: Section[] = ["collections", "filters", "tags"];
 /**
  * The "…" menu: New Collection, fold or unfold every section, and the sorts
  * as submenus, the current one checked and named under them. The system's
- * menu draws it on iOS (`UIMenu`), nsh's `Menu` elsewhere (`EntryMenu`).
+ * menu draws it on iOS (`UIMenu`), `EntryMenu` elsewhere.
  */
 function homeMenuEntries(): MenuEntry[] {
   const sortEntries = (prefix: string, sorts: [string, string][], now: string): MenuEntry[] =>

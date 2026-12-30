@@ -1,18 +1,7 @@
-import {
-  cleanup,
-  computed,
-  effect,
-  type InputRef,
-  keymap,
-  Scroll,
-  type Signal,
-  signal,
-  Text,
-  View,
-} from "nsh";
-import { Input } from "nsh/base";
+import { cleanup, computed, effect, keymap, Scroll, type Signal, signal, Text, View } from "nsh";
+import { Badge, Button, Input, InputGroup, type InputRef } from "nsh-ui";
 import { tags as allTags } from "../lib/store";
-import { focusRing, Icon } from "./ui";
+import { Icon } from "./ui";
 
 /** What separates tags as they're typed or pasted (a tag may have spaces). */
 const SEPARATOR = /[,，\n]/;
@@ -41,12 +30,6 @@ export function TagField(props: {
   onSubmit?: () => void;
   testID?: string;
   placeholder?: string;
-  /**
-   * A phone's card: the chips on a line of their own, the input under them
-   * and, while something is typed, the tags it matches as rows (the
-   * design's completion list) rather than pills.
-   */
-  rows?: boolean;
 }) {
   const focused = signal(false);
   const active = signal(-1);
@@ -161,152 +144,100 @@ export function TagField(props: {
     cleanup(off);
   });
 
-  /** A tag added: tag-green on a wash of it, with an × that takes it off. */
-  const chip = (t: () => string, size: number) => (
-    <View
-      testID={`tag-chip-${t()}`}
-      class="flex-row items-center gap-1 rounded-full bg-tag/15 py-1 pr-1 pl-2.5"
-      style={{ maxWidth: 260 }}
-    >
-      <Text class="shrink truncate text-tag" style={{ fontSize: size }}>
-        #{t()}
-      </Text>
-      <View
-        role="button"
-        accessibilityLabel={`Remove tag ${t()}`}
-        focusable={false}
-        onPress={() => remove(t())}
-        class="h-4.5 w-4.5 items-center justify-center rounded-full hover:bg-selected active:opacity-60"
-      >
-        <Icon name="close" size={9} class="tint-tag" />
-      </View>
-    </View>
-  );
-
-  const field = (cls: string, height: number, size: number) => (
-    <Input
-      testID={props.testID}
-      ref={(r) => {
-        input = r;
-      }}
-      value={props.query()}
-      placeholder={props.placeholder ?? "Add a tag…"}
-      autoCapitalize="none"
-      autoCorrect={false}
-      submitBehavior="submit"
-      returnKeyType="done"
-      onChange={({ value }) => onChange(value)}
-      onSubmit={onSubmit}
-      onKeyPress={({ key }) => {
-        onFocus();
-        const last = props.value().at(-1);
-        if (key === "Backspace" && !props.query() && last) remove(last);
-      }}
-      onFocus={onFocus}
-      onBlur={onBlur}
-      class={cls}
-      style={{ height, fontSize: size }}
-    />
-  );
-
-  if (props.rows)
-    return (
-      <View>
-        <If when={props.value().length}>
-          <View class="flex-row flex-wrap gap-1.5 border-b border-rule-soft py-3">
-            <Each of={props.value()}>{(t) => chip(t, 15)}</Each>
-          </View>
-        </If>
-        {field("text-ink placeholder:text-ink-faint", 52, 17)}
-        <If when={props.query().trim()}>
-          <Each of={pills().slice(0, 6)} key={(p) => p.key}>
-            {(pill, i) => (
-              <View
-                role="button"
-                testID={`tag-suggest-${pill().key}`}
-                accessibilityLabel={pill().create ? pill().label : `Add ${pill().label}`}
-                accessibilityState={{ selected: i() === active() }}
-                focusable={false}
-                onPress={() => pick(pill())}
-                class="flex-row items-center gap-4 border-t border-rule-soft active:opacity-60"
-                style={{ minHeight: 49 }}
-              >
-                <View class="items-center" style={{ width: 16 }}>
-                  <Icon name={pill().create ? "plus" : "hash"} size={15} class="tint-stamp" />
-                </View>
-                <Text class="flex-1 truncate text-stamp" style={{ fontSize: 17 }}>
-                  {pill().create ? pill().label : pill().name}
-                </Text>
-              </View>
-            )}
-          </Each>
-        </If>
-      </View>
-    );
-
   return (
-    <View class="gap-1.5">
-      <View
-        focusable={false}
-        onPress={() => input?.focus()}
-        class={`min-h-10 flex-row flex-wrap items-center gap-1.5 rounded-xl border bg-card py-1.5 pr-2 pl-1.5 ${
-          focused() ? "border-stamp" : "border-rule"
-        }`}
-      >
-        <Each of={props.value()}>{(t) => chip(t, 13)}</Each>
-        {field("min-w-30 flex-1 px-1.5 text-ink placeholder:text-ink-faint", 28, 15)}
-      </View>
+    <View class="gap-2">
+      <InputGroup class="h-auto min-h-10 flex-wrap gap-1.5 px-1.5 py-1.5">
+        <Each of={props.value()}>
+          {(t) => (
+            <Badge
+              testID={`tag-chip-${t()}`}
+              variant="secondary"
+              class="max-w-65 bg-tag/15 pr-0.5"
+              labelClass="text-tag"
+            >
+              {`#${t()}`}
+              <Button
+                variant="ghost"
+                size="xs"
+                iconOnly
+                accessibilityLabel={`Remove tag ${t()}`}
+                focusable={false}
+                onPress={() => remove(t())}
+                class="size-5"
+              >
+                <Icon name="close" size={10} class="tint-tag" />
+              </Button>
+            </Badge>
+          )}
+        </Each>
+        <Input
+          testID={props.testID}
+          accessibilityLabel="Tags"
+          ref={(r) => {
+            input = r;
+          }}
+          value={props.query()}
+          placeholder={props.placeholder ?? "Add a tag…"}
+          autoCapitalize="none"
+          autoCorrect={false}
+          submitBehavior="submit"
+          returnKeyType="done"
+          onChange={({ value }) => onChange(value)}
+          onSubmit={onSubmit}
+          onKeyPress={({ key }) => {
+            onFocus();
+            const last = props.value().at(-1);
+            if (key === "Backspace" && !props.query() && last) remove(last);
+          }}
+          onFocus={onFocus}
+          onBlur={onBlur}
+          class="min-w-30 flex-1"
+        />
+      </InputGroup>
       <If when={pills().length || hidden()}>
         <Scroll
           testID="tag-suggestions"
+          keyboardShouldPersistTaps="handled"
           style={{ maxHeight: unfolded() ? 168 : undefined }}
           contentClass="flex-row flex-wrap gap-1.5"
         >
           <Each of={pills()} key={(p) => p.key}>
             {(pill, i) => (
-              <View
-                role="button"
+              <Button
+                variant="outline"
+                size="xs"
                 testID={`tag-suggest-${pill().key}`}
                 accessibilityLabel={
                   pill().count ? `Add ${pill().label}, ${pill().count}` : pill().label
                 }
-                accessibilityState={{ selected: i() === active() }}
+                selected={i() === active()}
                 focusable={false}
                 onPress={() => pick(pill())}
-                class={`flex-row items-center gap-1.5 rounded-full border px-2.5 py-1 hover:bg-selected active:opacity-60 ${
-                  i() === active() ? "border-ink-faint bg-selected" : "border-rule"
-                }`}
-                style={{ borderStyle: pill().create ? "dashed" : "solid", maxWidth: 260 }}
+                class={pill().create ? "max-w-65 border-dashed" : "max-w-65"}
+                labelClass="truncate"
               >
                 <If when={pill().create}>
                   <Icon name="plus" size={10} />
                 </If>
-                <Text class="shrink truncate text-ink-soft" style={{ fontSize: 12.5 }}>
-                  {pill().label}
-                </Text>
+                {pill().label}
                 <If when={pill().count}>
-                  <Text
-                    class="text-ink-faint"
-                    style={{ fontSize: 11, fontVariant: ["tabular-nums"] }}
-                  >
+                  <Text class="text-ink-faint" style={{ fontVariant: ["tabular-nums"] }}>
                     {pill().count}
                   </Text>
                 </If>
-              </View>
+              </Button>
             )}
           </Each>
           <If when={hidden() || (unfolded() && matches().length > FOLDED)}>
-            <View
-              role="button"
+            <Button
+              variant="ghost"
+              size="xs"
               testID="tag-suggest-more"
               focusable={false}
               onPress={() => unfolded.set(!unfolded())}
-              class={`rounded-full px-2.5 py-1 hover:bg-selected active:opacity-60 ${focusRing}`}
             >
-              <Text class="text-ink-faint" style={{ fontSize: 12.5, fontWeight: "500" }}>
-                {unfolded() ? "Show fewer" : `+${hidden()} more`}
-              </Text>
-            </View>
+              {unfolded() ? "Show fewer" : `+${hidden()} more`}
+            </Button>
           </If>
         </Scroll>
       </If>

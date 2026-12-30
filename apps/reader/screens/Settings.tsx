@@ -4,10 +4,8 @@ import {
   cleanup,
   effect,
   Image,
-  type InputRef,
   type JSX,
   keyboardFrame,
-  type PressEvent,
   platform,
   Scroll,
   signal,
@@ -16,13 +14,31 @@ import {
   View,
   type ViewRef,
 } from "nsh";
-import { AlertDialog, Button, Input, Radio, RadioGroup } from "nsh/base";
-import { isAvailable as desktopApp, Menu } from "nsh/desktop";
+import { isAvailable as desktopApp } from "nsh/desktop";
+import {
+  Button,
+  Card,
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  FieldTitle,
+  Input,
+  type InputRef,
+  RadioGroup,
+  RadioGroupItem,
+  Select,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "nsh-ui";
 import logo from "../assets/logo.png";
-import { nativeControls, SystemGlassButton } from "../components/native";
+import { showAlert } from "../components/Alert";
 import { SheetHeader } from "../components/Sheet";
-import { ActionButton, ErrorText, focusRing, Icon, type IconName, press } from "../components/ui";
-import { hasBrowser, openWays, systemMenu, systemMenus } from "../lib/actions";
+import { Icon, type IconName } from "../components/ui";
+import { hasBrowser, openWays } from "../lib/actions";
 import { api, loadSettings, normalizeServer, saveSettings } from "../lib/api";
 import {
   clearArticles,
@@ -55,17 +71,6 @@ import {
 } from "../lib/store";
 import { Wordmark } from "./Sidebar";
 
-/**
- * The Mac's system menus: a choice is a pop-up button in its row, as in
- * System Settings. Elsewhere (the web's dialog) the choices are rows of
- * their own, the current one checked.
- */
-const popUps = desktopApp;
-/** The system's glass buttons, where the Mac has them (`components/native.tsx`). */
-const systemButtons = nativeControls && platform.os === "macos";
-/** The rows' text: the Mac's is smaller, as its controls are. */
-const body = popUps ? 13.5 : 15;
-
 /** Where a token comes from, under the fields that take it. */
 const TOKEN_COMMAND = "bun run stack:token create <name>";
 
@@ -91,7 +96,9 @@ function useConnection(onDone: () => void) {
     )
     .catch((e) => error.set((e as Error).message));
 
-  const connect = async (before?: () => void) => {
+  /** The token's field: it lets go of the keyboard before the form goes. */
+  const tokenField = signal<InputRef | undefined>(undefined);
+  const connect = async () => {
     if (busy()) return;
     const s = { server: normalizeServer(server()), token: token().trim() };
     if (!/^https?:\/\//.test(s.server)) {
@@ -110,7 +117,7 @@ function useConnection(onDone: () => void) {
       await api.check(s);
       await saveSettings(s);
       feel.done();
-      before?.();
+      untracked(tokenField)?.blur();
       onDone();
     } catch (e) {
       feel.failed();
@@ -121,7 +128,7 @@ function useConnection(onDone: () => void) {
   };
   const edited = () =>
     normalizeServer(server()) !== saved().server || token().trim() !== saved().token;
-  return { server, token, error, busy, saved, connect, edited };
+  return { server, token, tokenField, error, busy, connect, edited };
 }
 
 /** The app's icon, the mascot, on its tile. */
@@ -141,36 +148,75 @@ function Logo(props: { size: number }) {
   );
 }
 
-/** The Mac's text field: a small bordered box that rings in the stamp when focused. */
-const macFieldClass =
-  "w-full rounded-md border border-rule bg-card px-2 text-ink placeholder:text-ink-faint focus:border-stamp";
-
-/**
- * Where the server's answer goes when it refuses: two lines kept for it
- * (the longest the form sets), empty or not. The answer comes seconds after
- * Connect is pressed; given room only then, it pushed Connect and the
- * centred form under the pointer.
- */
-function ErrorSlot(props: { error: string }) {
+/** The server address and the token, as fields that connect on Return. */
+function ConnectionFields(props: { c: ReturnType<typeof useConnection> }) {
+  const c = props.c;
   return (
-    <View style={{ minHeight: 38 }}>
-      <If when={props.error}>
-        <ErrorText testID="settings-error" text={props.error} />
-      </If>
-    </View>
+    <FieldGroup>
+      <Field>
+        <FieldLabel>Server address</FieldLabel>
+        <Input
+          testID="server"
+          accessibilityLabel="Server address"
+          value={c.server()}
+          placeholder="https://lofu.example.com"
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
+          // Return moves from the address to the token, and connects from there.
+          returnKeyType="next"
+          onChange={({ value }) => {
+            c.server.set(value);
+            c.error.set("");
+          }}
+          onSubmit={() => c.tokenField()?.focus()}
+        />
+      </Field>
+      <Field>
+        <FieldLabel>API token</FieldLabel>
+        <Input
+          testID="token"
+          accessibilityLabel="API token"
+          ref={(r) => c.tokenField.set(r)}
+          // The token is a password: never shown, on first launch either.
+          masked
+          value={c.token()}
+          placeholder="lofu_…"
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="go"
+          onChange={({ value }) => {
+            c.token.set(value);
+            c.error.set("");
+          }}
+          onSubmit={() => void c.connect()}
+        />
+        {/* The command on a line of its own: a press-and-hold or a drag selects it whole, to copy. */}
+        <FieldDescription>
+          {`Make a token on the server with${
+            platform.os === "ios" ? " (the share extension uses this login too):" : ":"
+          }`}
+        </FieldDescription>
+        <Text
+          testID="token-command"
+          class="text-muted-foreground"
+          style={{ fontFamily: fonts.mono, fontSize: 12, lineHeight: 18, userSelect: "text" }}
+        >
+          {TOKEN_COMMAND}
+        </Text>
+      </Field>
+    </FieldGroup>
   );
 }
 
 /**
  * Connecting to a server: the whole window on first launch (and after Sign
  * Out), and the phone's "Change Server or Token…". The Mac centres the
- * mascot, the name and two fields; a phone has them down its left, the
- * fields on one card.
+ * mascot and the name over the form; a phone has them down its left.
  */
-export function Connect(props: { onDone: () => void; onCancel?: () => void; first?: boolean }) {
+export function Connect(props: { onDone: () => void; first?: boolean }) {
   const c = useConnection(props.onDone);
-  let tokenInput: InputRef | null = null;
-  const touch = !popUps;
+  const touch = !desktopApp;
 
   // First launch on a small phone: iOS scrolls the field being typed in
   // above the keyboard, and Connect under it stayed behind the keyboard.
@@ -180,150 +226,38 @@ export function Connect(props: { onDone: () => void; onCancel?: () => void; firs
     if (keyboardFrame().height > 0) untracked(() => connectButton?.reveal({ vertical: "nearest" }));
   });
 
-  const field = (id: "server" | "token", placeholder: string, cls: string, size: number) => (
-    <Input
-      testID={id}
-      accessibilityLabel={id === "server" ? "Server address" : "API token"}
-      value={id === "server" ? c.server() : c.token()}
-      placeholder={placeholder}
-      autoCapitalize="none"
-      autoCorrect={false}
-      keyboardType={id === "server" ? "url" : "default"}
-      // Return moves from the address to the token, and connects from there.
-      returnKeyType={id === "server" ? "next" : "go"}
-      ref={(r) => {
-        if (id === "token") tokenInput = r;
-      }}
-      // The token is a password: never shown, on first launch either.
-      masked={id === "token"}
-      onChange={({ value }) => {
-        (id === "server" ? c.server : c.token).set(value);
-        c.error.set("");
-      }}
-      onSubmit={() =>
-        id === "server" ? tokenInput?.focus() : void c.connect(() => tokenInput?.blur())
-      }
-      class={cls}
-      style={{ height: size, fontSize: touch ? 17 : 13 }}
-    />
-  );
-
-  const connectLabel = () => (c.busy() ? "Connecting…" : "Connect");
-  const ready = () => !!c.server().trim() && !!c.token().trim();
-
-  const phone = () => (
-    <View class="w-full gap-6" style={{ maxWidth: 440 }}>
+  const heading = () =>
+    touch ? (
       <View class="gap-3">
         <Logo size={72} />
         <Wordmark size={44} />
         <Text
-          class="text-ink-soft"
+          class="text-muted-foreground"
           style={{ fontFamily: fonts.serif, fontSize: 19, lineHeight: 26, maxWidth: 270 }}
         >
           Read what you save, on your own server.
         </Text>
       </View>
-      <View class="gap-2">
-        <Text class="pl-5 text-ink-faint" style={{ fontSize: 15, fontWeight: "600" }}>
-          Your Server
-        </Text>
-        <View class="overflow-hidden rounded-[24px] bg-card" style={{ borderCurve: "continuous" }}>
-          <View class="px-5">
-            {field("server", "https://lofu.example.com", "text-ink placeholder:text-ink-faint", 52)}
-          </View>
-          <View class="mx-5 h-px bg-rule-soft" />
-          <View class="px-5">
-            {field("token", "API token (lofu_…)", "text-ink placeholder:text-ink-faint", 52)}
-          </View>
-        </View>
-        {/* The command on a line of its own: it never breaks inside, and a
-            press-and-hold or a drag selects it whole, to copy. (Set inline,
-            the web measured the words before it at the command's size and
-            drew the command over them.) */}
-        <View class="gap-0.5 px-5">
-          <Text class="text-ink-faint" style={{ fontSize: 13, lineHeight: 18 }}>
-            Make a token on the server with
-            {platform.os === "ios" ? " (the share extension uses this login too):" : ":"}
-          </Text>
-          <Text
-            testID="token-command"
-            class="text-ink-soft"
-            style={{ fontFamily: fonts.mono, fontSize: 12, lineHeight: 18, userSelect: "text" }}
-          >
-            {TOKEN_COMMAND}
-          </Text>
-        </View>
-        <View class="px-5">
-          <ErrorSlot error={c.error()} />
-        </View>
-      </View>
-      <Button
-        testID="connect"
-        ref={(r) => {
-          connectButton = r;
-        }}
-        accessibilityLabel="Connect"
-        busy={c.busy()}
-        onPress={() => void c.connect(() => tokenInput?.blur())}
-        class={`h-[52px] items-center justify-center rounded-full bg-card active:opacity-60 ${press} ${focusRing}`}
-        style={{ borderCurve: "continuous", boxShadow: look().shadow }}
-      >
+    ) : (
+      <View class="items-center">
+        <Logo size={84} />
         <Text
-          class={ready() && !c.busy() ? "text-stamp" : "text-ink-faint"}
-          style={{ fontSize: 17, fontWeight: "600" }}
+          class="mt-4 text-foreground"
+          style={{ fontFamily: fonts.serif, fontSize: 34, fontWeight: "700", lineHeight: 40 }}
         >
-          {connectLabel()}
+          lofu
         </Text>
-      </Button>
-    </View>
-  );
-
-  const mac = () => (
-    <View class="w-full items-center" style={{ maxWidth: 360 }}>
-      <Logo size={84} />
-      <Text
-        class="mt-4 text-ink"
-        style={{ fontFamily: fonts.serif, fontSize: 34, fontWeight: "700", lineHeight: 40 }}
-      >
-        lofu
-      </Text>
-      <Text class="mt-3 text-center text-ink-soft" style={{ fontSize: 13, lineHeight: 18 }}>
-        Connect to your lofu server to read your bookmarks here.
-      </Text>
-      <View class="mt-4 w-full gap-2.5">
-        {field("server", "https://lofu.example.com", macFieldClass, 28)}
-        {field("token", "API token (lofu_…)", macFieldClass, 28)}
-        <Text class="text-ink-faint" style={{ fontSize: 11.5, lineHeight: 16 }}>
-          A token comes from <Text style={{ fontFamily: fonts.mono }}>{TOKEN_COMMAND}</Text> on the
-          server.
+        <Text
+          class="mt-3 text-center text-muted-foreground"
+          style={{ fontSize: 13, lineHeight: 18 }}
+        >
+          Connect to your lofu server to read your bookmarks here.
         </Text>
-        <ErrorSlot error={c.error()} />
       </View>
-      <View class="mt-5 flex-row items-center gap-2">
-        <If when={props.onCancel}>
-          <ActionButton
-            compact
-            variant="cancel"
-            label="Cancel"
-            onPress={() => props.onCancel?.()}
-          />
-        </If>
-        <ActionButton
-          compact
-          testID="connect"
-          ref={(r) => {
-            connectButton = r;
-          }}
-          busy={c.busy()}
-          label={connectLabel()}
-          onPress={() => void c.connect(() => tokenInput?.blur())}
-        />
-      </View>
-    </View>
-  );
+    );
 
   return (
-    <View desktop={{ windowDrag: true }} class="flex-1 bg-paper">
+    <View desktop={{ windowDrag: true }} class="flex-1 bg-background">
       {/* Scrolls on phones so Connect stays above the keyboard; a tap
           outside the fields or a drag puts the keyboard away. */}
       <Scroll
@@ -333,13 +267,36 @@ export function Connect(props: { onDone: () => void; onCancel?: () => void; firs
         contentStyle={{
           flexGrow: 1,
           alignItems: "center",
-          justifyContent: touch && !props.first ? "flex-start" : "center",
-          paddingHorizontal: touch ? 16 : 24,
-          paddingTop: touch && !props.first ? 40 : 24,
+          justifyContent: props.first ? "center" : "flex-start",
+          paddingHorizontal: touch ? 20 : 24,
+          paddingTop: 24,
           paddingBottom: keyboardFrame().height + 24,
         }}
       >
-        {touch ? phone() : mac()}
+        <View class="w-full gap-6" style={{ maxWidth: touch ? 440 : 360 }}>
+          <If when={props.first}>{heading()}</If>
+          <ConnectionFields c={c} />
+          {/*
+            Where the server's answer goes when it refuses: two lines kept for
+            it (the longest the form sets), empty or not. The answer comes
+            seconds after Connect is pressed; given room only then, it pushed
+            Connect and the centred form under the pointer.
+          */}
+          <View style={{ minHeight: 38 }}>
+            <FieldError testID="settings-error">{c.error() || null}</FieldError>
+          </View>
+          <Button
+            testID="connect"
+            size="lg"
+            ref={(r) => {
+              connectButton = r;
+            }}
+            loading={c.busy()}
+            onPress={() => void c.connect()}
+          >
+            {c.busy() ? "Connecting…" : "Connect"}
+          </Button>
+        </View>
       </Scroll>
     </View>
   );
@@ -378,7 +335,7 @@ export function SettingsPanes(props: {
   title?: () => string;
 }) {
   return (
-    <View class="bg-paper">
+    <View class="min-h-0 shrink bg-background">
       <If when={props.title}>
         {(title) => (
           <View
@@ -392,60 +349,48 @@ export function SettingsPanes(props: {
           </View>
         )}
       </If>
-      <View
-        desktop={{ windowDrag: true }}
-        class="flex-row justify-center gap-1 border-b border-rule-soft px-4 pt-1 pb-2"
+      <Tabs
+        value={props.tab()}
+        onChange={({ value }) => props.onTab(value as SettingsTab)}
+        class="shrink gap-0"
       >
-        <Each of={tabs()} key={(t) => t.id}>
-          {(t) => (
-            <Button
-              testID={`settings-tab-${t().id}`}
-              accessibilityLabel={t().label}
-              accessibilityState={{ selected: props.tab() === t().id }}
-              onPress={() => props.onTab(t().id)}
-              class={`items-center gap-0.5 rounded-lg px-2.5 pt-1.5 pb-1 active:opacity-60 ${focusRing} ${
-                props.tab() === t().id ? "bg-selected" : "hover:bg-card-hover"
-              }`}
-              style={{ minWidth: 64 }}
-            >
-              <Icon
-                name={t().icon}
-                size={20}
-                class={props.tab() === t().id ? "tint-ink" : "tint-ink-faint"}
-              />
-              <Text
-                class={props.tab() === t().id ? "text-ink" : "text-ink-faint"}
-                style={{ fontSize: 11.5 }}
-              >
-                {t().label}
-              </Text>
-            </Button>
-          )}
-        </Each>
-      </View>
-      <View class="gap-5 px-6 pt-5 pb-6">
-        {() => {
-          switch (props.tab()) {
-            case "reading":
-              return (
-                <>
-                  <OpeningBookmarks />
-                  <OpenAsPages />
-                  <DatesAndTimes />
-                </>
-              );
-            case "offline":
-              return <OfflineReading />;
-            default:
-              return <ConnectionPane onReconnect={props.onReconnect} />;
-          }
-        }}
-        <If when={props.onDone}>
-          <View class="flex-row justify-end">
-            <GroupButton label="Done" testID="settings-done" onPress={() => props.onDone?.()} />
-          </View>
-        </If>
-      </View>
+        <View
+          desktop={{ windowDrag: true }}
+          class="items-center border-b border-border px-4 pt-3 pb-3"
+        >
+          <TabsList accessibilityLabel="Settings">
+            <Each of={tabs()} key={(t) => t.id}>
+              {(t) => (
+                <TabsTrigger value={t().id} testID={`settings-tab-${t().id}`} class="px-3">
+                  <Icon name={t().icon} size={16} />
+                  {t().label}
+                </TabsTrigger>
+              )}
+            </Each>
+          </TabsList>
+        </View>
+        {/* Taller than a short window: the pane scrolls under its tabs. */}
+        <Scroll class="shrink" keyboardShouldPersistTaps="handled" contentClass="px-6 pt-5 pb-6">
+          <TabsContent value="connection" class="gap-5">
+            <ConnectionPane onReconnect={props.onReconnect} />
+          </TabsContent>
+          <TabsContent value="reading" class="gap-5">
+            <OpeningBookmarks rows={!desktopApp} />
+            <OpenAsPages title="Open as web pages" />
+            <DatesAndTimes rows={!desktopApp} />
+          </TabsContent>
+          <TabsContent value="offline" class="gap-5">
+            <OfflineReading rows={!desktopApp} />
+          </TabsContent>
+          <If when={props.onDone}>
+            <View class="flex-row justify-end pt-5">
+              <Button testID="settings-done" onPress={() => props.onDone?.()}>
+                Done
+              </Button>
+            </View>
+          </If>
+        </Scroll>
+      </Tabs>
     </View>
   );
 }
@@ -486,252 +431,189 @@ const lastSyncText = (now: number) => {
   return t ? ago(t, now) : "Not yet";
 };
 
-/** The Mac's Connection pane: the server and token, then the library and its sync. */
+/** The library's size and how its sync goes, which both layouts report. */
+function LibraryRows() {
+  const now = useNow();
+  return (
+    <>
+      <Row label="Library">
+        <Value testID="settings-library">{librarySize()}</Value>
+      </Row>
+      <Row label="Waiting to send">
+        <Value testID="settings-waiting">{String(outbox().length)}</Value>
+      </Row>
+      <Row label="Last synced">
+        <Value testID="settings-synced">{lastSyncText(now())}</Value>
+      </Row>
+    </>
+  );
+}
+
+function SyncButton() {
+  return (
+    <Button
+      variant="outline"
+      testID="settings-sync"
+      disabled={syncing()}
+      onPress={() => void sync()}
+    >
+      Sync Now
+    </Button>
+  );
+}
+
+function SignOutButton(props: { onSignedOut?: () => void }) {
+  return (
+    <Button
+      variant="outline"
+      testID="settings-sign-out"
+      labelClass="text-destructive"
+      onPress={() =>
+        void signOut().then((out) => {
+          if (out) props.onSignedOut?.();
+        })
+      }
+    >
+      Sign Out…
+    </Button>
+  );
+}
+
+/** The Connection pane: the server and token, then the library and its sync. */
 function ConnectionPane(props: { onReconnect: () => void }) {
   const c = useConnection(props.onReconnect);
-  const now = useNow();
-  let tokenInput: InputRef | null = null;
-  const rowField = (id: "server" | "token", placeholder: string) => (
-    <Input
-      testID={id}
-      accessibilityLabel={id === "server" ? "Address" : "Token"}
-      value={id === "server" ? c.server() : c.token()}
-      placeholder={placeholder}
-      autoCapitalize="none"
-      autoCorrect={false}
-      keyboardType={id === "server" ? "url" : "default"}
-      returnKeyType={id === "server" ? "next" : "go"}
-      ref={(r) => {
-        if (id === "token") tokenInput = r;
-      }}
-      masked={id === "token"}
-      onChange={({ value }) => {
-        (id === "server" ? c.server : c.token).set(value);
-        c.error.set("");
-      }}
-      onSubmit={() =>
-        id === "server" ? tokenInput?.focus() : void c.connect(() => tokenInput?.blur())
-      }
-      // Read as a value, right-aligned in its row, until it's clicked into.
-      class="flex-1 rounded-[6px] px-1.5 text-ink placeholder:text-ink-faint focus:bg-control"
-      style={{ height: 26, fontSize: body, textAlign: "right" }}
-    />
-  );
   return (
     <>
       <Group title="Server">
-        <Row label="Address" first>
-          {rowField("server", "https://lofu.example.com")}
-        </Row>
-        <Row label="Token">{rowField("token", "lofu_…")}</Row>
-        <View class="flex-row items-center gap-3 border-t border-group-edge px-3.5 py-2">
-          <Text
-            testID={c.error() ? "settings-error" : undefined}
-            class={c.error() ? "flex-1 text-stamp" : "flex-1 text-ink-soft"}
-            style={{ fontSize: 12.5, lineHeight: 17 }}
-          >
-            {c.error() || "The lofu server on your network or tailnet."}
-          </Text>
-          <GroupButton
-            label={c.busy() ? "Connecting…" : "Connect"}
-            testID="connect"
-            disabled={c.busy() || !c.edited()}
-            onPress={() => void c.connect(() => tokenInput?.blur())}
-          />
+        <View class="gap-4 p-4">
+          <ConnectionFields c={c} />
+          <FieldError testID="settings-error">{c.error() || null}</FieldError>
+          <View class="flex-row justify-end">
+            <Button
+              testID="connect"
+              loading={c.busy()}
+              disabled={!c.edited()}
+              onPress={() => void c.connect()}
+            >
+              {c.busy() ? "Connecting…" : "Connect"}
+            </Button>
+          </View>
         </View>
       </Group>
       <Group>
-        <Row label="Library" first>
-          <Value testID="settings-library">{librarySize()}</Value>
-        </Row>
-        <Row label="Waiting to send">
-          <Value testID="settings-waiting">{String(outbox().length)}</Value>
-        </Row>
-        <Row label="Last synced">
-          <Value testID="settings-synced">{lastSyncText(now())}</Value>
-        </Row>
-        <View class="flex-row items-center justify-between border-t border-group-edge px-3.5 py-2">
-          <GroupButton
-            label="Sync Now"
-            testID="settings-sync"
-            disabled={syncing()}
-            onPress={() => void sync()}
-          />
-          <GroupButton
-            label="Sign Out…"
-            testID="settings-sign-out"
-            onPress={() => void signOut()}
-          />
-        </View>
+        <LibraryRows />
+        <Actions>
+          <SyncButton />
+          <SignOutButton />
+        </Actions>
       </Group>
     </>
   );
 }
 
-/** A titled group of rows on a rounded panel, with a note under it. */
+/** A titled group of rows on a card, with a note under it. */
 function Group(props: { title?: string; footer?: JSX.Element; children: JSX.Element }) {
   return (
-    <View class="gap-1.5">
+    <View class="gap-2">
       <If when={props.title}>
-        <Text class="pl-2.5 text-ink" style={{ fontSize: 13, fontWeight: "600" }}>
+        <Text class="px-4 text-foreground" style={{ fontSize: 13, fontWeight: "600" }}>
           {props.title}
         </Text>
       </If>
-      <View
-        class="overflow-hidden rounded-[10px] border border-group-edge bg-group-fill"
-        style={{ borderCurve: "continuous" }}
-      >
-        {props.children}
-      </View>
+      <Card class="gap-0 overflow-hidden rounded-[18px] p-0">{props.children}</Card>
       <If when={props.footer}>
-        <View style={{ paddingHorizontal: 10, paddingTop: 2 }}>{props.footer}</View>
+        <View class="px-4">{props.footer}</View>
       </If>
     </View>
-  );
-}
-
-/** A note under a group. */
-function Note(props: { children: string }) {
-  return (
-    <Text class="text-ink-soft" style={{ fontSize: 12, lineHeight: 16 }}>
-      {props.children}
-    </Text>
   );
 }
 
 /** A row's value: plain, muted text on its right. */
 function Value(props: { children: string; testID?: string }) {
   return (
-    <Text testID={props.testID} class="truncate text-ink-soft" style={{ fontSize: body }}>
+    <FieldTitle testID={props.testID} class="min-w-0 truncate font-normal text-muted-foreground">
       {props.children}
-    </Text>
+    </FieldTitle>
   );
 }
 
-/** A row of a group: its name on the left, its control on the right. */
-function Row(props: { label: string; first?: boolean; children: JSX.Element }) {
+/** A row of a group, ruled off from the next: its name on the left, its control on the right. */
+function Row(props: { label: string; children: JSX.Element }) {
   return (
-    <View
-      class={`flex-row items-center gap-3 border-group-edge px-3.5 ${props.first ? "" : "border-t"}`}
-      style={{ minHeight: 37 }}
+    <Field
+      orientation="horizontal"
+      class="min-h-11 border-b border-border px-4 py-1.5 last:border-b-0"
     >
-      <Text class="text-ink" style={{ fontSize: body, minWidth: 72 }}>
-        {props.label}
-      </Text>
-      <View class="flex-1 flex-row items-center justify-end">{props.children}</View>
+      <FieldLabel class="flex-none">{props.label}</FieldLabel>
+      <View class="min-w-0 flex-1 flex-row items-center justify-end gap-2">{props.children}</View>
+    </Field>
+  );
+}
+
+/** A group's buttons, its last row. */
+function Actions(props: { children: JSX.Element }) {
+  return (
+    <View class="flex-row flex-wrap items-center justify-between gap-2 px-4 py-3">
+      {props.children}
     </View>
   );
 }
 
-/** A group's button: the system's glass one on the Mac, the app's own capsule elsewhere. */
-function GroupButton(props: {
-  label: string;
-  testID: string;
-  onPress: () => void;
-  disabled?: boolean;
-  /** It deletes something: its title is red. */
-  destructive?: boolean;
-}) {
-  if (systemButtons)
-    return (
-      <SystemGlassButton
-        title={props.label}
-        label={props.label}
-        controlSize="large"
-        tint={props.destructive ? look().stamp : undefined}
-        testID={props.testID}
-        disabled={props.disabled}
-        onPress={props.onPress}
-      />
-    );
-  return (
-    <ActionButton
-      variant={props.destructive ? "destructive" : "secondary"}
-      label={props.label}
-      testID={props.testID}
-      disabled={props.disabled}
-      onPress={props.onPress}
-    />
-  );
-}
-
-/** `short`: what the pop-up button shows of it, when its menu item says more. */
+/** `short`: what the select shows of it, when its list says more. */
 type Option<T extends string> = { value: T; label: string; short?: string };
 
 /**
- * One of a few choices: a pop-up button whose system menu has them all, the
- * current one checked (the Mac); the web's dialog has a row each (`Choices`).
+ * One of a few choices: a row whose list opens over it (the Mac's Settings
+ * window, phones), or a row each (`rows`: the web's dialog, which has the room).
  */
-function PopUp<T extends string>(props: {
+function Choice<T extends string>(props: {
   testID: string;
   label: string;
+  rows?: boolean;
   options: () => Option<T>[];
   value: () => T;
   onChange: (v: T) => void;
 }) {
-  let ref: ViewRef | undefined;
-  const current = () => props.options().find((o) => o.value === props.value());
-  return (
-    <Button
-      ref={(r) => {
-        ref = r;
-      }}
-      testID={props.testID}
-      accessibilityLabel={`${props.label}: ${current()?.short ?? current()?.label ?? ""}`}
-      onPress={async () => {
-        const m = await ref?.measure();
-        await Menu.popup(
-          props.options().map((o) => ({
-            label: o.label,
-            checked: o.value === props.value(),
-            onSelect: () => props.onChange(o.value),
-          })),
-          m ? { x: m.pagePosition.x, y: m.pagePosition.y + m.bounds.size.height + 4 } : undefined,
-        );
-      }}
-      class={`flex-row items-center gap-1.5 rounded-[7px] bg-control py-1 pr-1.5 pl-2.5 active:opacity-60 ${focusRing}`}
-    >
-      <Text class="text-ink" style={{ fontSize: 13.5 }}>
-        {current()?.short ?? current()?.label ?? ""}
-      </Text>
-      <Icon name="upDown" size={11} />
-    </Button>
-  );
-}
-
-/** The choices as rows of their group, the current one checked (the web's dialog). */
-function Choices<T extends string>(props: {
-  /** What screen readers call the set. */
-  label: string;
-  id: (v: T) => string;
-  options: () => Option<T>[];
-  value: () => T;
-  onChange: (v: T) => void;
-}) {
-  return (
-    <RadioGroup accessibilityLabel={props.label}>
-      <Each of={props.options()} key={(o) => o.value}>
-        {(o, i) => (
-          <Radio
-            testID={props.id(o().value)}
-            accessibilityLabel={o().label}
-            checked={props.value() === o().value}
-            onChange={() => props.onChange(o().value)}
-            class={`flex-row items-center gap-3 border-group-edge px-3.5 active:opacity-60 ${focusRing} ${
-              i() === 0 ? "" : "border-t"
-            }`}
-            style={{ minHeight: 44 }}
-          >
-            <Text class="flex-1 text-ink" style={{ fontSize: body }}>
+  if (props.rows)
+    return (
+      <RadioGroup
+        accessibilityLabel={props.label}
+        value={props.value()}
+        onChange={({ value }) => props.onChange(value as T)}
+        class="gap-0"
+      >
+        <Each of={props.options()} key={(o) => o.value}>
+          {(o) => (
+            <RadioGroupItem
+              value={o().value}
+              testID={`${props.testID}-${o().value}`}
+              class="min-h-11 items-center border-b border-border px-4 last:border-b-0"
+            >
               {o().label}
-            </Text>
-            <If when={props.value() === o().value}>
-              <Icon name="check" size={15} class="tint-stamp" />
-            </If>
-          </Radio>
+            </RadioGroupItem>
+          )}
+        </Each>
+      </RadioGroup>
+    );
+  return (
+    <Row label={props.label}>
+      <Select
+        triggerTestID={props.testID}
+        accessibilityLabel={props.label}
+        items={props.options().map((o) => ({ value: o.value, title: o.label }))}
+        value={props.value()}
+        // Its list is wider than what it shows: over it, as the Mac's opens, it ran off the window.
+        cover={false}
+        align="end"
+        onChange={({ value }) => value && props.onChange(value as T)}
+        renderValue={(e) => (
+          <Text class="truncate">
+            {props.options().find((o) => o.value === e.value)?.short ?? e.title}
+          </Text>
         )}
-      </Each>
-    </RadioGroup>
+        class="min-w-0 shrink"
+      />
+    </Row>
   );
 }
 
@@ -747,38 +629,24 @@ const openInOptions = (): Option<OpenIn>[] => {
 const setOpenIn = (v: OpenIn) => setPrefs({ openIn: v });
 
 /** What a tap on a bookmark opens (`openBookmark`); its menu offers the others. */
-function OpeningBookmarks() {
-  const value = () => prefs().openIn;
-  const options = () => openInOptions().map((o) => ({ ...o, short: undefined }));
+function OpeningBookmarks(props: { rows?: boolean }) {
   return (
     <Group
       title="Opening bookmarks"
       footer={
-        popUps ? undefined : <Note>What a tap on a bookmark opens. Its menu has the others.</Note>
+        <FieldDescription>
+          What a tap on a bookmark opens. Its menu has the others.
+        </FieldDescription>
       }
     >
-      <If
-        when={popUps}
-        else={
-          <Choices
-            label="Open bookmarks in"
-            id={(v) => `open-in-${v}`}
-            options={options}
-            value={value}
-            onChange={setOpenIn}
-          />
-        }
-      >
-        <Row label="Open bookmarks in" first>
-          <PopUp
-            testID="open-in"
-            label="Open bookmarks in"
-            options={options}
-            value={value}
-            onChange={setOpenIn}
-          />
-        </Row>
-      </If>
+      <Choice
+        testID="open-in"
+        label="Open bookmarks in"
+        rows={props.rows}
+        options={openInOptions}
+        value={() => prefs().openIn}
+        onChange={setOpenIn}
+      />
     </Group>
   );
 }
@@ -814,76 +682,74 @@ function useSites() {
   return { draft, error, busy, add, remove };
 }
 
-/** A round − that takes a site off the list. */
-function RemoveSite(props: { site: string; disabled: boolean; onPress: () => void }) {
-  return (
-    <View
-      role="button"
-      testID={`sites-remove-${props.site}`}
-      accessibilityLabel={`Remove ${props.site}`}
-      disabled={props.disabled}
-      onPress={props.onPress}
-      class={`h-5 w-5 items-center justify-center rounded-full border border-ink-faint active:opacity-60 ${focusRing}`}
-    >
-      <Icon name="minus" size={10} />
-    </View>
-  );
-}
-
 /**
  * Sites whose bookmarks open as the page itself, with no reader: the server
  * doesn't read them. A row each, with a button that takes it off, and a last
  * row that adds one.
  */
-function OpenAsPages() {
+function OpenAsPages(props: { title?: string }) {
   const s = useSites();
   return (
     <Group
-      title="Open as web pages"
+      title={props.title}
       footer={
-        <Text
-          testID={s.error() ? "sites-error" : undefined}
-          class={s.error() ? "text-stamp" : "text-ink-soft"}
-          style={{ fontSize: 12, lineHeight: 16 }}
+        <If
+          when={s.error()}
+          else={
+            <FieldDescription>
+              Bookmarks from these sites open as the page itself. The server doesn't read them.
+            </FieldDescription>
+          }
         >
-          {s.error() ||
-            "Bookmarks from these sites open as the page itself. The server doesn't read them."}
-        </Text>
+          <FieldError testID="sites-error">{s.error()}</FieldError>
+        </If>
       }
     >
       <Each of={skipDomains()} key={(d) => d}>
-        {(site, i) => (
-          <Row label={site()} first={i() === 0}>
-            <RemoveSite site={site()} disabled={s.busy()} onPress={() => s.remove(site())} />
+        {(site) => (
+          <Row label={site()}>
+            <Button
+              variant="ghost"
+              size="sm"
+              iconOnly
+              testID={`sites-remove-${site()}`}
+              accessibilityLabel={`Remove ${site()}`}
+              disabled={s.busy()}
+              onPress={() => s.remove(site())}
+            >
+              <Icon name="minus" size={14} />
+            </Button>
           </Row>
         )}
       </Each>
-      <Row label="Add a site" first={!skipDomains().length}>
-        <View class="flex-1 flex-row items-center justify-end gap-2">
-          <Input
-            testID="sites-new"
-            value={s.draft()}
-            placeholder="example.com"
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            returnKeyType="done"
-            onChange={({ value }) => {
-              s.draft.set(value);
-              s.error.set("");
-            }}
-            onSubmit={() => void s.add()}
-            class="flex-1 rounded-[6px] px-1.5 text-ink placeholder:text-ink-faint focus:bg-control"
-            style={{ height: 26, fontSize: body, textAlign: "right" }}
-          />
-          <GroupButton
-            label="Add"
-            testID="sites-add"
-            disabled={s.busy() || !s.draft().trim()}
-            onPress={() => void s.add()}
-          />
-        </View>
-      </Row>
+      <View class="flex-row items-center gap-2 px-4 py-3">
+        <Input
+          testID="sites-new"
+          accessibilityLabel="Add a site"
+          value={s.draft()}
+          invalid={!!s.error()}
+          placeholder="example.com"
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
+          returnKeyType="done"
+          submitBehavior="submit"
+          onChange={({ value }) => {
+            s.draft.set(value);
+            s.error.set("");
+          }}
+          onSubmit={() => void s.add()}
+          class="min-w-0 flex-1"
+        />
+        <Button
+          variant="outline"
+          testID="sites-add"
+          disabled={s.busy() || !s.draft().trim()}
+          onPress={() => void s.add()}
+        >
+          Add
+        </Button>
+      </View>
     </Group>
   );
 }
@@ -908,31 +774,17 @@ const setTimeFormat = (v: TimeFormat) => setPrefs({ timeFormat: v });
  * The clock of the times shown (a bookmark saved today, a recent search):
  * the system's, or one of its own.
  */
-function DatesAndTimes() {
+function DatesAndTimes(props: { rows?: boolean }) {
   return (
     <Group title="Dates and times">
-      <If
-        when={popUps}
-        else={
-          <Choices
-            label="Time format"
-            id={(v) => `time-format-${v}`}
-            options={timeOptions}
-            value={timeFormat}
-            onChange={setTimeFormat}
-          />
-        }
-      >
-        <Row label="Time format" first>
-          <PopUp
-            testID="time-format"
-            label="Time format"
-            options={timeOptions}
-            value={timeFormat}
-            onChange={setTimeFormat}
-          />
-        </Row>
-      </If>
+      <Choice
+        testID="time-format"
+        label="Time format"
+        rows={props.rows}
+        options={timeOptions}
+        value={timeFormat}
+        onChange={setTimeFormat}
+      />
     </Group>
   );
 }
@@ -963,7 +815,7 @@ function useOffline() {
   };
   const remove = async () => {
     const n = keptCount();
-    const { action } = await AlertDialog.show({
+    const { action } = await showAlert({
       title: `Remove ${n} article${n === 1 ? "" : "s"} from ${here}?`,
       description:
         keepMode() === "opened"
@@ -987,56 +839,47 @@ function useOffline() {
   return { bytes, here, status, remove, options, set, canDownload, download };
 }
 
-function OfflineReading() {
+function OfflineReading(props: { rows?: boolean }) {
   const o = useOffline();
   return (
     <Group
       title="Reading offline"
       footer={
-        <Note>
+        <FieldDescription>
           Articles you open are kept too, with their pictures, so they open without the server.
-        </Note>
+        </FieldDescription>
       }
     >
-      <If
-        when={popUps}
-        else={
-          <Choices
-            label="Download ahead"
-            id={(v) => `keep-${v}`}
-            options={o.options}
-            value={keepMode}
-            onChange={o.set}
-          />
-        }
-      >
-        <Row label="Download ahead" first>
-          <PopUp
-            testID="keep"
-            label="Download ahead"
-            options={o.options}
-            value={keepMode}
-            onChange={o.set}
-          />
-        </Row>
-      </If>
+      <Choice
+        testID="keep"
+        label="Download ahead"
+        rows={props.rows}
+        options={o.options}
+        value={keepMode}
+        onChange={o.set}
+      />
       <Row label={`On ${o.here}`}>
         <Value testID="offline-status">{o.status()}</Value>
       </Row>
-      <View class="flex-row items-center justify-between border-t border-group-edge px-3.5 py-2">
-        <GroupButton
-          label="Download Now"
+      <Actions>
+        <Button
+          variant="outline"
           testID="offline-download"
           disabled={!o.canDownload()}
           onPress={o.download}
-        />
-        <GroupButton
-          label={`Remove from ${o.here === "this Mac" ? "This Mac" : "This Device"}…`}
+        >
+          Download Now
+        </Button>
+        <Button
+          variant="outline"
           testID="offline-remove"
+          labelClass="text-destructive"
           disabled={!!downloading() || keptCount() === 0}
           onPress={() => void o.remove()}
-        />
-      </View>
+        >
+          Remove All…
+        </Button>
+      </Actions>
     </Group>
   );
 }
@@ -1045,151 +888,25 @@ function OfflineReading() {
 // Phones: Settings as a sheet, with Done, and pages of its own.
 // ---------------------------------------------------------------------------
 
-/**
- * Asks for one of a few choices: the system's menu from the row on iOS, an
- * action sheet elsewhere. Resolves with the one chosen, or null.
- */
-async function choose<T extends string>(
-  title: string,
-  options: Option<T>[],
-  value: T,
-  at?: { x: number; y: number },
-): Promise<T | null> {
-  if (systemMenus) {
-    const id = await systemMenu(
-      title,
-      options.map((o) => ({ id: o.value, title: o.label, checked: o.value === value })),
-      at,
-    );
-    return (id as T | null) ?? null;
-  }
-  const { action } = await AlertDialog.show({
-    title,
-    presentation: platform.os === "web" ? "alert" : "actionSheet",
-    closeOnBackdropPress: true,
-    closeOnEscape: true,
-    actions: [
-      ...options.map((o) => ({ id: o.value as string, label: o.label })),
-      { id: "cancel", label: "Cancel", role: "cancel" as const },
-    ],
-  });
-  return action == null || action === "cancel" ? null : (action as T);
-}
-
-/** A section of the phone's Settings: its heading, its card of rows and a note. */
-function Section(props: { title?: string; note?: string; children: JSX.Element }) {
-  return (
-    <View class="gap-2">
-      <If when={props.title}>
-        <Text class="pl-5 text-ink-faint" style={{ fontSize: 15, fontWeight: "600" }}>
-          {props.title}
-        </Text>
-      </If>
-      <View
-        class="overflow-hidden rounded-[24px] bg-card px-5"
-        style={{ borderCurve: "continuous" }}
-      >
-        {props.children}
-      </View>
-      <If when={props.note}>
-        <Text class="px-5 text-ink-faint" style={{ fontSize: 13, lineHeight: 18 }}>
-          {props.note}
-        </Text>
-      </If>
-    </View>
-  );
-}
-
-/** A row of the phone's card: a name, a value, a choice or an action. */
-function PhoneRow(props: {
-  label: string;
-  first?: boolean;
-  value?: string;
-  /** An action: the label in the stamp, the row a button. */
-  action?: boolean;
-  /** A pop-up: the value in the stamp with its arrows, a menu on press. */
-  popUp?: boolean;
-  /** Goes to a page of its own: a chevron. */
-  chevron?: boolean;
-  /** Centred, small and faint: the sync's last word. */
-  caption?: boolean;
-  disabled?: boolean;
-  testID?: string;
-  onPress?: (e?: PressEvent) => void;
-}) {
-  const labelClass = () =>
-    props.disabled ? "text-ink-faint" : props.action ? "text-stamp" : "text-ink";
-  const content = () => (
-    <>
-      <Text
-        class={props.caption ? "flex-1 text-center text-ink-faint" : `flex-1 ${labelClass()}`}
-        style={{ fontSize: props.caption ? 13 : 17 }}
-      >
-        {props.label}
-      </Text>
-      <If when={props.value !== undefined}>
-        <Text
-          class={`shrink truncate ${props.popUp ? "text-stamp" : "text-ink-faint"}`}
-          style={{ fontSize: 17, maxWidth: 230 }}
-        >
-          {props.value}
-        </Text>
-      </If>
-      <If when={props.popUp}>
-        <Icon name="upDown" size={12} class="tint-stamp" />
-      </If>
-      <If when={props.chevron}>
-        <Icon name="chevron" size={13} class="tint-ink-faint" />
-      </If>
-    </>
-  );
-  const cls = () =>
-    `flex-row items-center gap-1.5 ${props.first ? "" : "border-t border-rule-soft"}`;
-  return (
-    <If
-      when={props.onPress}
-      else={
-        <View class={cls()} style={{ minHeight: props.caption ? 46 : 53 }}>
-          {content()}
-        </View>
-      }
-    >
-      <View
-        role="button"
-        testID={props.testID}
-        accessibilityLabel={props.value ? `${props.label}: ${props.value}` : props.label}
-        accessibilityState={{ disabled: !!props.disabled }}
-        disabled={props.disabled}
-        onPress={(e) => props.onPress?.(e)}
-        class={`${cls()} active:opacity-60 ${focusRing}`}
-        style={{ minHeight: 53 }}
-      >
-        {content()}
-      </View>
-    </If>
-  );
-}
-
 type PhonePage = "main" | "sites" | "connection";
 
 /**
- * A phone's Settings, in a sheet: Connection (the server, Sync Now, Sign
- * Out), Reading (how bookmarks open, the clock, the sites opened as pages),
- * Offline Reading and the app's version. Changing the server or token, and
- * the sites, are pages of the sheet's own.
+ * A phone's Settings, in a sheet: the connection (the server, Sync Now, Sign
+ * Out), how bookmarks open, the clock, reading offline and the app's version.
+ * Changing the server or token, and the sites opened as pages, are pages of
+ * the sheet's own.
  */
 export function PhoneSettings(props: { onClose: () => void; onReconnect: () => void }) {
   const page = signal<PhonePage>("main");
   return (
-    <View class="flex-1 bg-paper">
+    <View class="flex-1">
       {() => {
         switch (page()) {
           case "connection":
             return (
               <>
-                <SheetHeader title="Connection" onCancel={() => page.set("main")} />
+                <SheetHeader title="Connection" onBack={() => page.set("main")} />
                 <Connect
-                  onCancel={() => page.set("main")}
                   onDone={() => {
                     props.onClose();
                     props.onReconnect();
@@ -1201,7 +918,13 @@ export function PhoneSettings(props: { onClose: () => void; onReconnect: () => v
             return (
               <>
                 <SheetHeader title="Open as Web Pages" onBack={() => page.set("main")} />
-                <PhoneSites />
+                <Scroll
+                  class="flex-1"
+                  keyboardShouldPersistTaps="handled"
+                  contentClass="px-4 pt-2 pb-10"
+                >
+                  <OpenAsPages />
+                </Scroll>
               </>
             );
           default:
@@ -1209,12 +932,7 @@ export function PhoneSettings(props: { onClose: () => void; onReconnect: () => v
               <>
                 <SheetHeader
                   title="Settings"
-                  confirm={{
-                    label: "Done",
-                    tinted: true,
-                    testID: "settings-done",
-                    onPress: props.onClose,
-                  }}
+                  confirm={{ label: "Done", testID: "settings-done", onPress: props.onClose }}
                 />
                 <PhoneSettingsMain onPage={(p) => page.set(p)} onSignedOut={props.onClose} />
               </>
@@ -1230,202 +948,49 @@ function PhoneSettingsMain(props: { onPage: (p: PhonePage) => void; onSignedOut:
   void loadSettings()
     .then((s) => login.set(s))
     .catch(() => {});
-  const now = useNow();
-  const off = onDisk ? useOffline() : null;
-  const at = (e?: PressEvent) => e?.pagePosition;
-  const shown = <T extends string>(opts: Option<T>[], v: T) => {
-    const o = opts.find((x) => x.value === v);
-    return o?.short ?? o?.label ?? "";
-  };
-  const synced = () => {
-    const text = lastSyncText(now());
-    return lastSynced() && !syncing() && !offline() && !syncError() ? `Synced ${text}` : text;
-  };
   return (
-    <Scroll class="flex-1" contentStyle={{ paddingHorizontal: 16, paddingBottom: 40 }}>
-      <View class="gap-6 pt-2">
-        <Section title="Connection">
-          <PhoneRow first label="Server" value={login().server.replace(/^https?:\/\//, "")} />
-          <PhoneRow label="Token" value={login().token ? `${login().token.slice(0, 9)}…` : ""} />
-          <PhoneRow
-            action
-            label="Change Server or Token…"
+    <Scroll class="flex-1" contentClass="gap-6 px-4 pt-2 pb-10">
+      <Group title="Connection">
+        <Row label="Server">
+          <Value>{login().server.replace(/^https?:\/\//, "")}</Value>
+        </Row>
+        <Row label="Token">
+          <Value>{login().token ? `${login().token.slice(0, 9)}…` : ""}</Value>
+        </Row>
+        <LibraryRows />
+        <Actions>
+          <Button
+            variant="outline"
             testID="settings-change-connection"
             onPress={() => props.onPage("connection")}
-          />
-          <PhoneRow
-            action
-            label={syncing() ? "Syncing…" : "Sync Now"}
-            testID="settings-sync"
-            disabled={syncing()}
-            onPress={() => void sync()}
-          />
-          <PhoneRow caption label={synced()} />
-          <PhoneRow
-            action
-            label="Sign Out"
-            testID="settings-sign-out"
-            onPress={() =>
-              void signOut().then((out) => {
-                if (out) props.onSignedOut();
-              })
-            }
-          />
-        </Section>
-        <Section title="Reading">
-          <PhoneRow
-            first
-            popUp
-            label="Open bookmarks in"
-            testID="open-in"
-            value={shown(openInOptions(), prefs().openIn)}
-            onPress={(e) =>
-              void choose("Open bookmarks in", openInOptions(), prefs().openIn, at(e)).then(
-                (v) => v && setOpenIn(v),
-              )
-            }
-          />
-          <PhoneRow
-            popUp
-            label="Time format"
-            testID="time-format"
-            value={shown(timeOptions(), timeFormat())}
-            onPress={(e) =>
-              void choose("Time format", timeOptions(), timeFormat(), at(e)).then(
-                (v) => v && setTimeFormat(v),
-              )
-            }
-          />
-          <PhoneRow
-            chevron
-            label="Open as web pages"
-            testID="settings-sites"
-            value={String(skipDomains().length)}
-            onPress={() => props.onPage("sites")}
-          />
-        </Section>
-        <If when={off}>
-          {(o) => (
-            <Section
-              title="Offline Reading"
-              note="Articles you open are always kept. Pictures are kept beside them."
-            >
-              <PhoneRow
-                first
-                popUp
-                label="Keep"
-                testID="keep"
-                value={shown(o().options(), keepMode())}
-                onPress={(e) =>
-                  void choose("Keep", o().options(), keepMode(), at(e)).then((v) => v && o().set(v))
-                }
-              />
-              <PhoneRow
-                label="Articles kept"
-                value={downloading() ? o().status() : String(keptCount())}
-              />
-              <PhoneRow label="Space used" value={megabytes(o().bytes())} />
-              <PhoneRow
-                action
-                label="Download Now"
-                testID="offline-download"
-                disabled={!o().canDownload()}
-                onPress={o().download}
-              />
-              <PhoneRow
-                action
-                label="Clear Cache"
-                testID="offline-remove"
-                disabled={!!downloading() || keptCount() === 0}
-                onPress={() => void o().remove()}
-              />
-            </Section>
-          )}
-        </If>
-        <Section>
-          <PhoneRow first label="Version" value={appInfo().version ?? ""} />
-        </Section>
-      </View>
-    </Scroll>
-  );
-}
-
-/** The phone's page of sites opened as pages: a field that adds one, then the list. */
-function PhoneSites() {
-  const s = useSites();
-  return (
-    <Scroll
-      class="flex-1"
-      keyboardShouldPersistTaps="handled"
-      contentStyle={{ paddingHorizontal: 16, paddingBottom: 40 }}
-    >
-      <View class="gap-6 pt-2">
-        <View class="gap-2">
-          <View
-            class="flex-row items-center rounded-[24px] bg-card px-5"
-            style={{ borderCurve: "continuous", minHeight: 52 }}
           >
-            <Input
-              testID="sites-new"
-              value={s.draft()}
-              placeholder="example.com"
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-              returnKeyType="done"
-              onChange={({ value }) => {
-                s.draft.set(value);
-                s.error.set("");
-              }}
-              onSubmit={() => void s.add()}
-              class="flex-1 text-ink placeholder:text-ink-faint"
-              style={{ height: 52, fontSize: 17 }}
-            />
-            <Button
-              testID="sites-add"
-              accessibilityLabel="Add"
-              disabled={s.busy() || !s.draft().trim()}
-              onPress={() => void s.add()}
-              class={`h-11 justify-center pl-3 active:opacity-60 ${focusRing}`}
-            >
-              <Text
-                class={s.draft().trim() && !s.busy() ? "text-stamp" : "text-ink-faint"}
-                style={{ fontSize: 17 }}
-              >
-                Add
-              </Text>
-            </Button>
-          </View>
-          <Text
-            testID={s.error() ? "sites-error" : undefined}
-            class={`px-5 ${s.error() ? "text-stamp" : "text-ink-faint"}`}
-            style={{ fontSize: 13, lineHeight: 18 }}
-          >
-            {s.error() ||
-              "Their bookmarks open as the page in the app, and the server doesn't read them. A site taken off the list is read again."}
-          </Text>
-        </View>
-        <If when={skipDomains().length}>
-          <View
-            class="overflow-hidden rounded-[24px] bg-card px-5"
-            style={{ borderCurve: "continuous" }}
-          >
-            <Each of={skipDomains()} key={(d) => d}>
-              {(site, i) => (
-                <View
-                  class={`flex-row items-center gap-3 ${i() === 0 ? "" : "border-t border-rule-soft"}`}
-                  style={{ minHeight: 53 }}
-                >
-                  <Text class="flex-1 truncate text-ink" style={{ fontSize: 17 }}>
-                    {site()}
-                  </Text>
-                  <RemoveSite site={site()} disabled={s.busy()} onPress={() => s.remove(site())} />
-                </View>
-              )}
-            </Each>
-          </View>
-        </If>
-      </View>
+            Change Server or Token…
+          </Button>
+          <SyncButton />
+          <SignOutButton onSignedOut={props.onSignedOut} />
+        </Actions>
+      </Group>
+      <OpeningBookmarks />
+      <Group title="Open as web pages">
+        <Button
+          variant="ghost"
+          testID="settings-sites"
+          onPress={() => props.onPage("sites")}
+          class="w-full justify-between rounded-none px-4"
+        >
+          {skipDomains().length === 1 ? "1 site" : `${skipDomains().length} sites`}
+          <Icon name="chevron" size={14} />
+        </Button>
+      </Group>
+      <DatesAndTimes />
+      <If when={onDisk}>
+        <OfflineReading />
+      </If>
+      <Group>
+        <Row label="Version">
+          <Value>{appInfo().version ?? ""}</Value>
+        </Row>
+      </Group>
     </Scroll>
   );
 }

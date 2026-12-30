@@ -1,5 +1,16 @@
 import { Clipboard, platform, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import {
+  Button,
+  DialogFooter,
+  Field,
+  FieldDescription,
+  FieldError,
+  Input,
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  type InputRef,
+} from "nsh-ui";
 import { extractUrl, isRedirectLink } from "../../../packages/shared/src/links";
 import type { Bookmark } from "../lib/api";
 import { feel } from "../lib/haptics";
@@ -12,7 +23,7 @@ import {
   sourceTitle,
 } from "../lib/store";
 import { SheetHeader } from "./Sheet";
-import { ActionButton, ErrorText, fieldClass, focusRing, Icon } from "./ui";
+import { Icon } from "./ui";
 
 /** Where saving adds something the source shows; the fixed views just save. */
 const intoLabel = (s: Source) =>
@@ -123,62 +134,72 @@ export function AddBookmark(props: {
     fromClipboard.set(false);
   };
 
-  const field = (cls: string, height: number, fontSize: number) => (
-    <Input
-      testID="add-url"
-      value={url()}
-      placeholder="https://… or shared text"
-      autoFocus
-      autoCapitalize="none"
-      autoCorrect={false}
-      keyboardType="url"
-      returnKeyType="done"
-      multiline
-      // Return saves; shared text with line breaks still pastes whole.
-      submitBehavior="submit"
-      onChange={({ value }) => {
-        url.set(value);
-        error.set("");
-        fromClipboard.set(false);
-      }}
-      onSubmit={() => void save()}
-      class={cls}
-      style={{ height, fontSize }}
-    />
-  );
-
-  /** The link found in shared text, under the field. */
-  const link = (size: number) => (
-    <If when={resolved()}>
-      <View class="flex-row items-center gap-1.5">
-        <Icon name="link" size={size} class="tint-ink-faint" />
-        <Text testID="add-link" class="flex-1 truncate text-ink-soft" style={{ fontSize: size }}>
-          {resolved()}
-        </Text>
-      </View>
-    </If>
-  );
-
-  const notes = (size: number) => (
-    <>
+  let input: InputRef | undefined;
+  const form = () => (
+    <Field invalid={!!error()}>
+      <InputGroup size="lg">
+        <Input
+          testID="add-url"
+          accessibilityLabel="Web address"
+          ref={(r) => {
+            input = r;
+          }}
+          value={url()}
+          placeholder="https://… or shared text"
+          autoFocus
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
+          returnKeyType="done"
+          submitBehavior="submit"
+          // Shared text has line breaks, which a field of one line would drop,
+          // running the link into the words around it.
+          pasteBehavior="report"
+          onPaste={({ text }) => input?.insertText((text ?? "").replace(/\s+/g, " ").trim())}
+          onChange={({ value }) => {
+            url.set(value);
+            error.set("");
+            fromClipboard.set(false);
+          }}
+          onSubmit={() => void save()}
+        />
+        <If when={props.sheet}>
+          <InputGroupAddon align="inlineEnd">
+            <InputGroupButton
+              variant="secondary"
+              testID="add-paste"
+              accessibilityLabel="Paste"
+              onPress={() => void paste()}
+            >
+              <Icon name="clipboard" size={14} />
+              Paste
+            </InputGroupButton>
+          </InputGroupAddon>
+        </If>
+      </InputGroup>
+      {/* The link found in shared text. */}
+      <If when={resolved()}>
+        <View class="flex-row items-center gap-1.5">
+          <Icon name="link" size={13} class="tint-ink-faint" />
+          <Text
+            testID="add-link"
+            class="flex-1 truncate text-muted-foreground"
+            style={{ fontSize: 13 }}
+          >
+            {resolved()}
+          </Text>
+        </View>
+      </If>
       <If when={hint()}>
-        <Text
-          testID="add-hint"
-          class="text-ink-faint"
-          style={{ fontSize: size, lineHeight: size + 5 }}
-        >
-          {hint()}
-        </Text>
+        <FieldDescription testID="add-hint">{hint()}</FieldDescription>
       </If>
-      <If when={error()}>
-        <ErrorText testID="add-error" text={error()} />
-      </If>
-    </>
+      <FieldError testID="add-error">{error() || null}</FieldError>
+    </Field>
   );
 
   if (props.sheet)
     return (
-      <View class="flex-1 bg-paper">
+      <View class="flex-1">
         <SheetHeader
           title="Add Bookmark"
           onCancel={props.onCancel}
@@ -186,63 +207,27 @@ export function AddBookmark(props: {
             label: busy() ? "Saving…" : "Save",
             testID: "add-save",
             busy: busy(),
-            disabled: !extractUrl(url().trim()) || busy(),
+            disabled: !extractUrl(url().trim()),
             onPress: () => void save(),
           }}
         />
-        <View class="gap-3 px-4 pt-3">
-          <View
-            class="gap-3 rounded-[24px] bg-paper-deep px-5 pt-3 pb-3.5"
-            style={{ borderCurve: "continuous" }}
-          >
-            {field("text-ink placeholder:text-ink-faint", 64, 17)}
-            <View class="h-px bg-rule-soft" />
-            <View class="flex-row">
-              <Button
-                testID="add-paste"
-                accessibilityLabel="Paste"
-                onPress={() => void paste()}
-                class={`flex-row items-center gap-1.5 rounded-[9px] bg-stamp px-3 py-1.5 active:opacity-70 ${focusRing}`}
-              >
-                <Icon name="clipboard" size={14} class="tint-on-fill" />
-                <Text class="text-on-fill" style={{ fontSize: 15, fontWeight: "500" }}>
-                  Paste
-                </Text>
-              </Button>
-            </View>
-          </View>
-          <View class="gap-1.5 px-5">
-            {link(13)}
-            {notes(13)}
-          </View>
-        </View>
+        <View class="px-4 pt-3">{form()}</View>
       </View>
     );
 
   return (
-    <View class="gap-3">
-      <View class="gap-2">
-        {field(`${fieldClass} py-2 focus:border-stamp`, 62, 13.5)}
-        {link(12.5)}
-        {notes(12.5)}
-      </View>
-      <View class="flex-row items-center justify-end gap-2">
+    <>
+      {form()}
+      <DialogFooter>
         <If when={props.onCancel}>
-          <ActionButton
-            compact
-            variant="cancel"
-            label="Cancel"
-            onPress={() => props.onCancel?.()}
-          />
+          <Button variant="outline" onPress={() => props.onCancel?.()}>
+            Cancel
+          </Button>
         </If>
-        <ActionButton
-          compact
-          testID="add-save"
-          busy={busy()}
-          label={busy() ? "Saving…" : "Save"}
-          onPress={() => void save()}
-        />
-      </View>
-    </View>
+        <Button testID="add-save" loading={busy()} onPress={() => void save()}>
+          {busy() ? "Saving…" : "Save"}
+        </Button>
+      </DialogFooter>
+    </>
   );
 }

@@ -1,5 +1,5 @@
 import { signal } from "nsh";
-import { AlertDialog } from "nsh/base";
+import { showAlert } from "../components/Alert";
 import { clearSettings } from "./api";
 import { flush, outbox, reset } from "./store";
 
@@ -19,7 +19,7 @@ export async function signOut(): Promise<boolean> {
   // What's waiting goes first if it can, so nothing is lost needlessly.
   if (outbox().length) await flush().catch(() => {});
   const waiting = outbox().length;
-  const { action } = await AlertDialog.show({
+  const { action } = await showAlert({
     title: "Sign out of lofu?",
     description: waiting
       ? `${waiting} change${waiting === 1 ? " hasn't" : "s haven't"} reached the server yet and will be lost. Your library stays on the server.`

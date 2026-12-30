@@ -4,22 +4,21 @@ import {
   cleanup,
   computed,
   effect,
-  type JSX,
   lifecycle,
   mount,
   platform,
-  Scroll,
   type Signal,
   signal,
   Text,
   untracked,
   View,
-  type ViewStyle,
   windowSize,
 } from "nsh";
-import { createNavStack, Dialog, NavPage, NavStack } from "nsh/base";
+import { createNavStack, NavPage, NavStack } from "nsh/base";
 import { isAvailable, Menu, titleBar, Window } from "nsh/desktop";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "nsh-ui";
 import { AddBookmark } from "./components/AddBookmark";
+import { AlertHost } from "./components/Alert";
 import { EditBookmark } from "./components/EditBookmark";
 import { later } from "./components/Later";
 import { PromptHost, prompting } from "./components/Prompt";
@@ -206,33 +205,31 @@ function App() {
         if (r === "settings") return <Connect first onDone={onConnected} />;
         return wide() ? <Desktop onReconnect={onConnected} /> : <Phone onReconnect={onConnected} />;
       }}
-      {() =>
-        ready() === "app" && incomingShare() ? (
-          <Dialog
-            open
-            onCancel={() => incomingShare.set("")}
-            onOpenChange={(e) => {
-              if (!e.open) incomingShare.set("");
-            }}
-            backdropClass="bg-black/40"
-            class="m-auto overflow-hidden rounded-[20px] bg-paper"
-            style={{ width: Math.min(440, windowSize().width - 32) }}
-          >
-            <View class="gap-5 bg-paper p-5">
-              <Text class="text-ink" style={{ fontSize: 20, fontWeight: "700" }}>
-                Save shared link
-              </Text>
+      <Dialog
+        open={ready() === "app" && !!incomingShare()}
+        onOpenChange={(e) => {
+          if (!e.open) incomingShare.set("");
+        }}
+      >
+        <DialogContent class="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Save shared link</DialogTitle>
+          </DialogHeader>
+          {/* Made again for a link shared while another is on show. */}
+          {() =>
+            incomingShare() ? (
               <AddBookmark
                 source={{ kind: "all" }}
                 initialText={incomingShare()}
                 onDone={() => incomingShare.set("")}
                 onCancel={() => incomingShare.set("")}
               />
-            </View>
-          </Dialog>
-        ) : null
-      }
+            ) : null
+          }
+        </DialogContent>
+      </Dialog>
       <PromptHost />
+      <AlertHost />
     </View>
   );
 }
@@ -250,20 +247,15 @@ function Desktop(props: { onReconnect: () => void }) {
   const settingsTab = signal<SettingsTab>("connection");
   const adding = signal(false);
   const editing = signal<Bookmark | null>(null);
-  // What the add and edit dialogs show stays until their fade out ends
-  // (`onGone`), so it's set as they open, not cleared as they close.
+  // What the edit dialog shows stays until its exit is over (`onClose`), so
+  // it's set as it opens, not cleared as it closes.
   const edited = signal<Bookmark | null>(null);
-  const addShown = signal(false);
   const edit = (b: Bookmark) =>
     batch(() => {
       edited.set(b);
       editing.set(b);
     });
-  const add = () =>
-    batch(() => {
-      addShown.set(true);
-      adding.set(true);
-    });
+  const add = () => adding.set(true);
   useOpeners((r) => nav.push(r));
   setEditor(edit);
   cleanup(() => setEditor(null));
@@ -385,7 +377,12 @@ function Desktop(props: { onReconnect: () => void }) {
               onPress={() => setPrefs({ sidebarHidden: true })}
             />
           </View>
-          <Sources selected={() => source()} onSelect={select} />
+          <Sources
+            selected={() => source()}
+            onSelect={select}
+            // Without a menu bar (the web, an iPad) nothing else opens Settings.
+            onSettings={isAvailable ? undefined : () => settingsOpen.set(true)}
+          />
         </View>
       </If>
       <View class="flex-1 bg-paper">
@@ -453,66 +450,48 @@ function Desktop(props: { onReconnect: () => void }) {
         onClose={() => settingsOpen.set(false)}
         onReconnect={props.onReconnect}
       />
-      <GlassDialog
+      <Dialog
         open={!!editing()}
-        onClose={() => editing.set(null)}
-        onGone={() => {
+        onOpenChange={(e) => {
+          if (!e.open) editing.set(null);
+        }}
+        onClose={() => {
           if (!untracked(editing)) edited.set(null);
         }}
-        backdropClass="bg-black/25"
-        class={dialogClass(480)}
-        style={dialogStyle()}
       >
-        <GlassTint radius={18} color={look().sheetTint} />
-        <If when={edited()}>
-          {(b) => (
-            <View class="gap-4 p-5">
-              <DialogTitle text="Edit Bookmark" />
+        <DialogContent class="max-w-lg" style={{ maxHeight: dialogMaxHeight() }}>
+          <DialogHeader>
+            <DialogTitle>Edit Bookmark</DialogTitle>
+          </DialogHeader>
+          <If when={edited()}>
+            {(b) => (
               <EditBookmark
                 b={b()}
                 onCancel={() => editing.set(null)}
                 onDone={() => editing.set(null)}
               />
-            </View>
-          )}
-        </If>
-      </GlassDialog>
-      <GlassDialog
+            )}
+          </If>
+        </DialogContent>
+      </Dialog>
+      <Dialog
         open={adding()}
-        onClose={() => adding.set(false)}
-        onGone={() => {
-          if (!untracked(adding)) addShown.set(false);
+        onOpenChange={(e) => {
+          if (!e.open) adding.set(false);
         }}
-        backdropClass="bg-black/25"
-        class={dialogClass(440)}
-        style={dialogStyle()}
       >
-        <GlassTint radius={18} color={look().sheetTint} />
-        <If when={addShown()}>
-          <View class="gap-4 p-5">
-            <DialogTitle text="New Bookmark" />
-            <AddBookmark
-              source={source()}
-              onCancel={() => adding.set(false)}
-              onDone={() => adding.set(false)}
-            />
-          </View>
-        </If>
-      </GlassDialog>
+        <DialogContent class="max-w-md">
+          <DialogHeader>
+            <DialogTitle>New Bookmark</DialogTitle>
+          </DialogHeader>
+          <AddBookmark
+            source={source()}
+            onCancel={() => adding.set(false)}
+            onDone={() => adding.set(false)}
+          />
+        </DialogContent>
+      </Dialog>
     </View>
-  );
-}
-
-/** The Mac's small dialogs (New Bookmark, Edit Bookmark): a card of paper-tinted glass. */
-const dialogClass = (width: number) => `m-auto w-[${width}px] overflow-hidden rounded-[18px]`;
-const dialogStyle = (): ViewStyle => ({ ...glass(), borderCurve: "continuous" });
-
-/** A small dialog's title, at its top left, as the Mac's sheets have it. */
-function DialogTitle(props: { text: string }) {
-  return (
-    <Text class="text-ink" style={{ fontSize: 13, fontWeight: "700" }}>
-      {props.text}
-    </Text>
   );
 }
 
@@ -560,50 +539,20 @@ function SettingsHost(props: {
       </Window>
     );
   return (
-    <GlassDialog
-      open={props.open}
-      onClose={props.onClose}
-      backdropClass="bg-black/40"
-      class="m-auto w-[560px] overflow-hidden rounded-[18px]"
-      // Taller than a short window: it scrolls inside it.
-      style={{ ...glass(), borderCurve: "continuous", maxHeight: dialogMaxHeight() }}
-    >
-      <GlassTint radius={18} color={look().sheetTint} />
-      <Scroll class="shrink" keyboardShouldPersistTaps="handled">
-        {panes(props.onClose)}
-      </Scroll>
-    </GlassDialog>
-  );
-}
-
-/**
- * A dialog on glass that fades in and out. Since nsh 0.6 a fade keeps the
- * dialog's live views, glass and backdrop included, until it ends
- * (longbridge/nsh#1719); before, it faded out a picture without them.
- */
-function GlassDialog(props: {
-  open: boolean;
-  onClose: () => void;
-  /** It has gone, its fade out over. */
-  onGone?: () => void;
-  backdropClass: string;
-  class: string;
-  style: ViewStyle;
-  children: JSX.Element;
-}) {
-  return (
     <Dialog
       open={props.open}
-      animation="fade"
+      accessibilityLabel="Settings"
       onOpenChange={(e) => {
         if (!e.open) props.onClose();
       }}
-      onClose={() => props.onGone?.()}
-      backdropClass={props.backdropClass}
-      class={props.class}
-      style={props.style}
     >
-      {props.children}
+      <DialogContent
+        closeButton={false}
+        class="max-w-[560px] gap-0 overflow-hidden p-0"
+        style={{ maxHeight: dialogMaxHeight() }}
+      >
+        {panes(props.onClose)}
+      </DialogContent>
     </Dialog>
   );
 }

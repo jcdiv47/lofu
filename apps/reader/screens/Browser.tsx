@@ -2,7 +2,6 @@ import {
   cleanup,
   effect,
   Image,
-  reduceMotion,
   safeAreaInsets,
   signal,
   Text,
@@ -11,6 +10,16 @@ import {
   WebView,
   type WebViewRef,
 } from "nsh";
+import {
+  Button,
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+  Progress,
+} from "nsh-ui";
 import lockIcon from "../assets/icons/lock.svg";
 import { BookmarkDropdown } from "../components/BookmarkMenu";
 import {
@@ -22,7 +31,6 @@ import {
 import {
   FOOT_H,
   footBottom,
-  GlassButton,
   GlassGroup,
   GlassTint,
   Icon,
@@ -80,7 +88,7 @@ const secure = (url: string) => url.startsWith("https:");
  * A saved page's original, in a web view: back and forward through what you
  * follow from it, reload, a way out to the system's browser, and the
  * bookmark's menu. Desktops get a toolbar like the reader's, with a thin
- * line in the accent while the page loads; phones round buttons along the
+ * bar moving under it while the page loads; phones round buttons along the
  * bottom, under the system header.
  */
 export function Browser(props: {
@@ -132,28 +140,6 @@ export function Browser(props: {
     const bm = b();
     if (bm) void showBookmarkMenu(bm, { ...menuOptions, at: point });
   };
-
-  /**
-   * How far the page has loaded, as a line under the toolbar (the desktops):
-   * no web view says, so it creeps most of the way while the page loads and
-   * fills when it's done. `null`: hidden.
-   */
-  const progress = signal<number | null>(null);
-  let progressTimer: ReturnType<typeof setTimeout> | undefined;
-  cleanup(() => clearTimeout(progressTimer));
-  effect(() => {
-    const loading = at().loading;
-    untracked(() => {
-      clearTimeout(progressTimer);
-      if (loading) {
-        progress.set(0.08);
-        progressTimer = setTimeout(() => progress.set(0.8), 16);
-      } else if (progress() !== null) {
-        progress.set(1);
-        progressTimer = setTimeout(() => progress.set(null), 260);
-      }
-    });
-  });
 
   const reloadOrStop = () => {
     if (at().loading) web?.stopLoading();
@@ -289,17 +275,12 @@ export function Browser(props: {
           }}
         >
           <If when={!native}>
-            <View
-              role="button"
-              accessibilityLabel={`Back to the ${(props.backLabel ?? "Library").toLowerCase()}`}
+            <RoundGlassButton
+              name="back"
+              label={`Back to the ${(props.backLabel ?? "Library").toLowerCase()}`}
               testID="web-close"
               onPress={leave}
-              class="h-8 w-8 items-center justify-center rounded-full active:opacity-60"
-              style={{ ...glass(), borderCurve: "continuous" }}
-            >
-              <GlassTint />
-              <Icon name="back" size={14} class="tint-ink" />
-            </View>
+            />
           </If>
           <View class="flex-1 px-1">
             <Text
@@ -360,28 +341,14 @@ export function Browser(props: {
             </If>
           </If>
         </View>
-        {/* The page loading: a line in the accent under the toolbar. */}
+        {/* The page loading, under the toolbar: no web view says how far it is. */}
         <View class="h-0.5" style={{ marginTop: -2 }}>
-          <If when={progress() !== null}>
-            <View
+          <If when={at().loading}>
+            <Progress
+              indeterminate
               testID="web-progress"
-              class="h-0.5 w-full bg-stamp"
-              style={{
-                // Uncovered from the left as it loads.
-                clipPath: `inset(0 ${100 - Math.round((progress() ?? 0) * 100)}% 0 0)`,
-                opacity: progress() === 1 ? 0 : 1,
-                transitionProperty: "clip-path, opacity",
-                // The last stretch creeps (pages stall there), but once
-                // loaded the bar fills and fades at once, not over the creep.
-                transitionDuration: reduceMotion()
-                  ? 0
-                  : progress() === 1
-                    ? 200
-                    : (progress() ?? 0) >= 0.8
-                      ? 4000
-                      : 200,
-                transitionTimingFunction: "ease-out",
-              }}
+              accessibilityLabel="Loading the page"
+              trackClass="h-0.5 rounded-none bg-transparent"
             />
           </If>
         </View>
@@ -408,18 +375,18 @@ export function Browser(props: {
         />
         <If when={failed()}>
           {(message) => (
-            <View class="absolute inset-0 items-center gap-2 px-8 pt-24 bg-paper">
-              <Text class="text-center text-ink-soft" style={{ fontSize: 15, lineHeight: 21 }}>
-                {`This page didn't load: ${message()}`}
-              </Text>
-              <View class="mt-2">
-                <GlassButton
-                  label="Open in browser"
-                  prominent
-                  onPress={() => openInBrowser(at().url)}
-                />
-              </View>
-            </View>
+            <Empty class="absolute inset-0 bg-background">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <Icon name="alert" size={24} />
+                </EmptyMedia>
+                <EmptyTitle>This page didn't load</EmptyTitle>
+                <EmptyDescription>{message()}</EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                <Button onPress={() => openInBrowser(at().url)}>Open in browser</Button>
+              </EmptyContent>
+            </Empty>
           )}
         </If>
       </View>

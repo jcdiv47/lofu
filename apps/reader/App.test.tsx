@@ -70,7 +70,7 @@ const shareable = {
 
 test("first launch asks for the server", async () => {
   const app = await open("./App.tsx");
-  await app.waitFor("text:Your Server");
+  await app.waitFor("text:Read what you save, on your own server.");
   expect(app.shows("label:Server address")).toBe(true);
   expect(app.shows("label:API token")).toBe(true);
   expect(app.shows("id:connect")).toBe(true);
@@ -793,10 +793,9 @@ test("desktop: a tap opens bookmarks where Settings says", async () => {
   await app.keyboard.press("mod+,");
   // Settings is a window of its own, a pane per tab.
   await app.press("id:settings-tab-reading");
-  // A pop-up button in its row, with the system's menu.
   await app.waitFor("id:open-in");
   await app.press("id:open-in");
-  await app.chooseMenuItem("Original page, in your browser");
+  await app.press("text:Original page, in your browser");
   expect(app.storage()["prefs.v1"]).toContain('"openIn":"browser"');
   await app.window("settings").pressClose();
   await app.press("text:Article a");
@@ -887,8 +886,7 @@ test("times are shown on the clock Settings chooses", async () => {
   await app.press("id:settings-tab-reading");
   await app.waitFor("id:time-format");
   await app.press("id:time-format");
-  expect((app.menu() ?? []).map((m) => m.label)).toContain("24-hour (15:43)");
-  await app.chooseMenuItem("24-hour (15:43)");
+  await app.press("text:24-hour (15:43)");
   expect(app.storage()["prefs.v1"]).toContain('"timeFormat":"24h"');
   await app.waitFor("text:24-hour");
 });
@@ -907,16 +905,13 @@ test("phone: deleting from the reader's ••• goes back to the list", async 
   await app.press("id:source-all");
   await app.press("text:Article a");
   await app.waitFor("text:Some text to read here.");
-  const offered: string[] = [];
-  app.onDialog((d) => {
-    offered.push(...d.buttons);
-    return "Delete";
-  });
   await app.press("label:More");
+  await app.waitFor("id:choices");
+  expect(app.shows("id:choices >> text:Open in Reader")).toBe(false);
+  expect(app.shows("id:choices >> text:Open Original")).toBe(true);
+  await app.press("id:choices >> text:Delete");
   await app.waitUntil(() => log.patches.length > 0);
   expect(log.patches).toEqual([["a", { trashed: true }]]);
-  expect(offered).not.toContain("Open in Reader");
-  expect(offered).toContain("Open Original");
   await app.waitUntil(() => !app.shows("id:article"));
   await app.waitFor("text:Article bb");
 });
@@ -1033,7 +1028,7 @@ test("desktop: tags are chips, suggested from the tags in use as they're typed",
   await app.chooseMenuItem("Edit Title, Tags and Note…");
   await app.waitFor("id:tag-chip-rust");
   // Backspace in the empty input takes the last chip off.
-  await app.press("id:edit-tags");
+  await app.type("id:edit-tags", "");
   await app.keyboard.press("backspace");
   await app.waitUntil(() => !app.shows("id:tag-chip-rust"));
   // Typing suggests the tag in use, and Return takes it.
@@ -1720,6 +1715,30 @@ test("desktop: Settings' Connection tab shows the library and its sync, and sign
   expect(app.value("id:server")).toBe("");
 });
 
+test("wide web: the sidebar's gear opens Settings, which has no menu bar to open it from", async () => {
+  const app = await open("./App.tsx", {
+    ...saved,
+    platform: "web",
+    width: 1200,
+    height: 800,
+    network: readable,
+  });
+  await app.waitFor("text:Article a");
+  await app.press("id:settings");
+  await app.waitFor("id:settings-library");
+  await app.press("id:settings-tab-reading");
+  await app.press("text:Original page, in a new tab");
+  expect(app.storage()["prefs.v1"]).toContain('"openIn":"app"');
+  await app.press("id:settings-done");
+  await app.waitUntil(() => !app.shows("id:settings-done"));
+});
+
+test("desktop: the Mac's sidebar has no gear: Settings are in its menu bar", async () => {
+  const app = await open("./App.tsx", { ...desktop, network: readable });
+  await app.waitFor("text:Article a");
+  expect(app.shows("id:settings")).toBe(false);
+});
+
 test("signing out warns of changes that haven't reached the server", async () => {
   const app = await open("./App.tsx", {
     ...desktop,
@@ -1765,12 +1784,19 @@ test("phone: Settings is a sheet: Sync Now, the sites' own page, and Sign Out", 
   await app.press("id:sheet-back");
   await app.waitFor("id:settings-change-connection");
   await app.press("id:settings-change-connection");
-  await app.waitFor("text:Your Server");
-  await app.press("id:sheet-cancel");
+  await app.waitFor("id:server");
+  await app.press("id:sheet-back");
   await app.waitFor("id:settings-sign-out");
-  app.onDialog(() => "Sign Out");
+  // The web has no alerts of the system's: the app's own asks. Cancel keeps the login.
   await app.press("id:settings-sign-out");
-  await app.waitFor("text:Your Server");
+  await app.waitFor("text:Sign out of lofu?");
+  await app.press("id:alert >> text:Cancel");
+  await app.waitUntil(() => !app.shows("id:alert"));
+  expect(app.storage().token).toBe("lofu_test");
+  await app.press("id:settings-sign-out");
+  await app.waitFor("text:Sign out of lofu?");
+  await app.press("id:alert >> text:Sign Out");
+  await app.waitFor("text:Read what you save, on your own server.");
   expect(app.storage().token).toBeUndefined();
 });
 
@@ -1786,8 +1812,8 @@ test("desktop: Edit moves a bookmark to a collection and makes it a favorite", a
   await app.waitFor("id:edit-collection");
   expect(app.texts()).toContain("Homelab");
   await app.press("id:edit-collection");
-  await app.chooseMenuItem("Unsorted");
-  await app.waitFor("label:Collection: Unsorted");
+  await app.press("role:option >> text:Unsorted");
+  await app.waitFor("id:edit-collection >> text:Unsorted");
   await app.press("id:edit-favorite");
   await app.press("id:edit-save");
   await app.waitUntil(() => log.patches.length > 0);

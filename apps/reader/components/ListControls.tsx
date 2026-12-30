@@ -1,6 +1,18 @@
-import { type JSX, Text, View, type ViewRef } from "nsh";
-import { Menu as DrawnMenu, MenuItem, MenuSeparator, Slider, Submenu } from "nsh/base";
+import { type JSX, View, type ViewRef } from "nsh";
 import { isAvailable, Menu } from "nsh/desktop";
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubTrigger,
+  Slider,
+} from "nsh-ui";
 import { type MenuEntry, systemMenu } from "../lib/actions";
 import type { Bookmark } from "../lib/api";
 import {
@@ -16,8 +28,6 @@ import {
   typeChoices,
   without,
 } from "../lib/filters";
-import { look } from "../lib/look";
-import { css, curve } from "../lib/motion";
 import {
   applyViewToAll,
   type BookmarkSort,
@@ -40,7 +50,7 @@ import {
   viewFor,
 } from "../lib/prefs";
 import { type BookmarkType, type Source, typeTitles } from "../lib/store";
-import { focusRing, Icon, type IconName, icons, popupSurface } from "./ui";
+import { Icon, type IconName, icons } from "./ui";
 
 /*
  * The library's *Sort by* and *View* buttons, beside its title, as
@@ -155,15 +165,6 @@ function viewOptionsMenu(v: Choice<BookmarkView>): NativeItems {
   ];
 }
 
-const popup = () => ({
-  placement: "bottom" as const,
-  align: "start" as const,
-  offset: 6,
-  margin: 8,
-  ...popupSurface(),
-  popupClass: `min-w-[200px] ${popupSurface().popupClass}`,
-});
-
 /** The button: the current choice's icon and name; lit while its menu is open. */
 function Trigger(props: {
   icon: IconName;
@@ -174,126 +175,47 @@ function Trigger(props: {
   ref?: (r: ViewRef) => void;
 }) {
   return (
-    <View
+    <Button
       ref={props.ref}
-      role="button"
+      variant="ghost"
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
-      onPress={props.onPress}
-      class={`h-8 flex-row items-center gap-1.5 rounded-lg px-2.5 hover:bg-selected active:opacity-70 ${focusRing}`}
+      onPress={() => props.onPress?.()}
+      class="px-2.5"
+      labelClass="text-muted-foreground"
     >
       <Icon name={props.icon} size={16} />
-      <Text class="text-ink-soft" style={{ fontSize: 13.5, fontWeight: "600" }}>
-        {props.label}
-      </Text>
-    </View>
+      {props.label}
+    </Button>
   );
 }
 
-/** The menu's heading: *Sort by*, *View*. */
-const Heading = (props: { text: string }) => (
-  <Text class="px-2.5 pt-1 pb-1.5 text-ink-faint" style={{ fontSize: 12 }}>
-    {props.text}
-  </Text>
-);
-
-/** A drawn menu's rule between groups. */
-const Rule = () => <MenuSeparator class="mx-2 my-1 h-px bg-rule" />;
-
-/** The rows of the drawn menus: lit under the pointer and with the keyboard. */
-const itemClass = "rounded-md px-2.5 py-1.5 hover:bg-selected focus:bg-selected";
-
-/** A choice of the drawn menu: a radio mark, the choice's icon, its name. */
-function RadioItem(props: {
-  checked: boolean;
-  icon?: IconName;
-  label: string;
-  testID: string;
-  closeOnSelect?: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <MenuItem
-      role="menuitemradio"
-      checked={props.checked}
-      closeOnSelect={props.closeOnSelect}
-      testID={props.testID}
-      onSelect={props.onSelect}
-      class={`flex-row items-center gap-2.5 ${itemClass}`}
-    >
-      <View
-        class={`items-center justify-center rounded-full ${
-          props.checked ? "bg-stamp" : "border-[1.5px] border-ink-faint"
-        }`}
-        style={{ width: 15, height: 15 }}
-      >
-        <If when={props.checked}>
-          <View class="rounded-full bg-on-fill" style={{ width: 6, height: 6 }} />
-        </If>
-      </View>
-      <If when={props.icon}>
-        <Icon name={props.icon ?? "check"} size={15} />
-      </If>
-      <Text class="text-ink" style={{ fontSize: 13.5, lineHeight: 18 }}>
-        {props.label}
-      </Text>
-    </MenuItem>
-  );
-}
-
-/** A setting of the drawn menu: a check box and its name; the menu stays open. */
-function CheckItem(props: {
-  checked: boolean;
-  label: string;
-  testID: string;
-  onSelect: () => void;
-}) {
-  return (
-    <MenuItem
-      checked={props.checked}
-      closeOnSelect={false}
-      testID={props.testID}
-      onSelect={props.onSelect}
-      class={`flex-row items-center gap-2.5 ${itemClass}`}
-    >
-      <View
-        class={`items-center justify-center rounded ${
-          props.checked ? "bg-stamp" : "border-[1.5px] border-ink-faint"
-        }`}
-        style={{ width: 15, height: 15 }}
-      >
-        <If when={props.checked}>
-          <Icon name="check" size={11} class="tint-on-fill" />
-        </If>
-      </View>
-      <Text class="text-ink" style={{ fontSize: 13.5, lineHeight: 18 }}>
-        {props.label}
-      </Text>
-    </MenuItem>
-  );
-}
+/** The drawn menus' width: the view's settings and the sorts line up. */
+const menuClass = "min-w-52";
 
 /** *Show in …*, then the cover's size (cards, moodboard) or place (list), in the drawn menu. */
 function ViewOptions(props: { view: Choice<BookmarkView> }) {
   const v = () => props.view.value;
   return (
     <>
-      <Rule />
-      <Heading text={`Show in ${props.view.label}`} />
+      <DropdownMenuSeparator />
+      <DropdownMenuLabel>{`Show in ${props.view.label}`}</DropdownMenuLabel>
       <Each of={showFields} key={([f]) => f}>
         {(field) => (
-          <CheckItem
+          <DropdownMenuCheckboxItem
             checked={shows(v(), field()[0])}
-            label={field()[1]}
+            closeOnSelect={false}
             testID={`show-${field()[0]}`}
-            onSelect={() => toggleShow(v(), field()[0])}
-          />
+            onChange={() => toggleShow(v(), field()[0])}
+          >
+            {field()[1]}
+          </DropdownMenuCheckboxItem>
         )}
       </Each>
       <If when={sizedViews.includes(v())}>
-        <Rule />
-        <Heading text="Cover Size" />
-        <View class="px-3 pt-1 pb-2.5">
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>Cover Size</DropdownMenuLabel>
+        <View class="px-2 pt-1 pb-2">
           <Slider
             testID="cover-size"
             accessibilityLabel="Cover size"
@@ -302,26 +224,22 @@ function ViewOptions(props: { view: Choice<BookmarkView> }) {
             step={1}
             value={coverSize(v())}
             onChange={(e) => setCoverSize(v(), e.value as number)}
-            class="h-5"
-            trackClass="h-1 rounded-sm bg-rule"
-            rangeClass="rounded-sm bg-stamp"
-            thumbClass={`size-4 rounded-full border border-rule bg-card ${focusRing}`}
-            thumbStyle={{ boxShadow: look().shadow }}
           />
         </View>
       </If>
       <If when={v() === "list"}>
-        <Rule />
-        <Heading text="Cover position" />
-        {positions.map(([p, label]) => (
-          <RadioItem
-            checked={prefs().coverPosition === p}
-            label={label}
-            testID={`cover-${p}`}
-            closeOnSelect={false}
-            onSelect={() => setCoverPosition(p)}
-          />
-        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>Cover position</DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          value={prefs().coverPosition}
+          onChange={({ value }) => setCoverPosition(value as CoverPosition)}
+        >
+          {positions.map(([p, label]) => (
+            <DropdownMenuRadioItem value={p} closeOnSelect={false} testID={`cover-${p}`}>
+              {label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
       </If>
     </>
   );
@@ -360,9 +278,9 @@ function ChoiceButton(props: {
     );
   }
   return (
-    <DrawnMenu trigger={<Trigger {...props} />} {...popup()}>
+    <DropdownMenu trigger={<Trigger {...props} />} contentClass={menuClass}>
       {props.drawn()}
-    </DrawnMenu>
+    </DropdownMenu>
   );
 }
 
@@ -378,16 +296,18 @@ export function SortButton(props: { source: Source }) {
       native={() => sortMenu(props.source)}
       drawn={() => (
         <>
-          <Heading text="Sort by" />
-          {sortsFor(props.source).map((c) => (
-            <RadioItem
-              checked={c.value === now().value}
-              icon={c.icon}
-              label={c.label}
-              testID={`sort-${c.value}`}
-              onSelect={() => setSortFor(props.source, c.value)}
-            />
-          ))}
+          <DropdownMenuLabel>Sort by</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={now().value}
+            onChange={({ value }) => setSortFor(props.source, value as BookmarkSort)}
+          >
+            {sortsFor(props.source).map((c) => (
+              <DropdownMenuRadioItem value={c.value} testID={`sort-${c.value}`}>
+                <Icon name={c.icon} size={16} />
+                {c.label}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
         </>
       )}
     />
@@ -406,26 +326,22 @@ export function ViewButton(props: { source: Source }) {
       native={() => viewMenu(props.source)}
       drawn={() => (
         <>
-          <Heading text="View" />
-          {viewChoices.map((c) => (
-            <RadioItem
-              checked={c.value === now().value}
-              icon={c.icon}
-              label={c.label}
-              testID={`view-${c.value}`}
-              onSelect={() => setViewFor(props.source, c.value)}
-            />
-          ))}
-          <Rule />
-          <MenuItem
-            testID="view-apply-all"
-            onSelect={() => applyViewToAll(now().value)}
-            class={`items-center ${itemClass}`}
+          <DropdownMenuLabel>View</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={now().value}
+            onChange={({ value }) => setViewFor(props.source, value as BookmarkView)}
           >
-            <Text class="text-ink" style={{ fontSize: 13.5, lineHeight: 18 }}>
-              Apply to All
-            </Text>
-          </MenuItem>
+            {viewChoices.map((c) => (
+              <DropdownMenuRadioItem value={c.value} testID={`view-${c.value}`}>
+                <Icon name={c.icon} size={16} />
+                {c.label}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem testID="view-apply-all" onSelect={() => applyViewToAll(now().value)}>
+            Apply to All
+          </DropdownMenuItem>
           <ViewOptions view={now()} />
         </>
       )}
@@ -694,37 +610,42 @@ export function FilterButton(props: {
     />
   );
   return (
-    <DrawnMenu trigger={trigger} {...popup()}>
-      <Heading text="Filter" />
+    <DropdownMenu trigger={trigger} contentClass={menuClass}>
+      <DropdownMenuLabel>Filter</DropdownMenuLabel>
       {togglesFor(props.source).map((c) => (
-        <CheckItem
+        <DropdownMenuCheckboxItem
           checked={f().toggles.includes(c.value)}
-          label={`${c.label}  ${n().toggles.get(c.value) ?? 0}`}
+          closeOnSelect={false}
           testID={`filter-${c.value}`}
-          onSelect={() => props.setFilter(toggled(f(), c.value))}
-        />
+          onChange={() => props.setFilter(toggled(f(), c.value))}
+        >
+          {`${c.label}  ${n().toggles.get(c.value) ?? 0}`}
+        </DropdownMenuCheckboxItem>
       ))}
       <If when={offersType(props.source) && types().length > 1}>
-        <Rule />
-        <Heading text="Type" />
-        <RadioItem
-          checked={f().type === null}
-          label="Any type"
-          testID="filter-type-any"
-          closeOnSelect={false}
-          onSelect={() => props.setFilter({ ...f(), type: null })}
-        />
-        {types().map((t) => (
-          <RadioItem
-            checked={f().type === t.value}
-            label={`${typeTitles[t.value]}  ${n().types.get(t.value) ?? 0}`}
-            testID={`filter-type-${t.value}`}
-            closeOnSelect={false}
-            onSelect={() => props.setFilter({ ...f(), type: t.value })}
-          />
-        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>Type</DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          value={f().type ?? "any"}
+          onChange={({ value }) =>
+            props.setFilter({ ...f(), type: value === "any" ? null : (value as BookmarkType) })
+          }
+        >
+          <DropdownMenuRadioItem value="any" closeOnSelect={false} testID="filter-type-any">
+            Any type
+          </DropdownMenuRadioItem>
+          {types().map((t) => (
+            <DropdownMenuRadioItem
+              value={t.value}
+              closeOnSelect={false}
+              testID={`filter-type-${t.value}`}
+            >
+              {`${typeTitles[t.value]}  ${n().types.get(t.value) ?? 0}`}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
       </If>
-    </DrawnMenu>
+    </DropdownMenu>
   );
 }
 
@@ -748,14 +669,23 @@ const symbolIcons: Record<string, IconName> = {
   "play.rectangle": "video",
   link: "link",
   "xmark.circle": "close",
+  eye: "sliders",
+  "square.on.square": "all",
+  "square.stack": "document",
+  "doc.richtext": "document",
+  waveform: "audio",
+  "folder.badge.plus": "plus",
+  "chevron.up": "collapse",
+  "chevron.down": "expand",
+  folder: "folder",
 };
 
 /**
- * The system's menu (`MenuEntry`), drawn by nsh's `Menu` where there is none
+ * The system's menu (`MenuEntry`), drawn by `DropdownMenu` where there is none
  * (Android, the web): a sheet at the bottom on phones, a popup at `trigger`
- * elsewhere; a submenu takes the sheet's place with a way back (`Submenu`),
- * and the system's back button and a press outside close it. A pick closes
- * it (`onPick`). Without a trigger it opens as `open` says (a button of the
+ * elsewhere; a submenu takes the sheet's place with a way back, and the
+ * system's back button and a press outside close it. A pick closes it
+ * (`onPick`). Without a trigger it opens as `open` says (a button of the
  * navigation bar's, outside it).
  */
 export function EntryMenu(props: {
@@ -766,99 +696,63 @@ export function EntryMenu(props: {
   onOpenChange?: (open: boolean) => void;
   testID?: string;
 }) {
-  const text = (e: { title: string; subtitle?: string }) => (
-    <View class="min-w-0 flex-1">
-      <Text class="text-ink" style={{ fontSize: 16, lineHeight: 21 }}>
-        {e.title}
-      </Text>
-      <If when={e.subtitle}>
-        <Text class="text-ink-soft" style={{ fontSize: 13, lineHeight: 17 }}>
-          {e.subtitle}
-        </Text>
-      </If>
-    </View>
-  );
   const icon = (symbol?: string) => {
     const name = symbol ? symbolIcons[symbol] : undefined;
-    return name ? <Icon name={name} size={18} /> : null;
+    return name ? <Icon name={name} size={16} /> : null;
   };
-  const rowClass =
-    "min-h-12 flex-row items-center gap-3 rounded-2xl py-2 pr-4 pl-3 hover:bg-selected focus:bg-selected active:bg-selected";
-  const testIDOf = (e: MenuEntry) =>
-    "separator" in e
-      ? undefined
-      : "children" in e
-        ? `menu-${e.title.toLowerCase().replace(/\W+/g, "-")}`
-        : `menu-${e.id}`;
   const rows = (entries: MenuEntry[]): JSX.Element =>
     entries.map((e) => {
-      if ("separator" in e) return <MenuSeparator class="mx-4 my-1 h-px bg-rule" />;
+      if ("separator" in e) return <DropdownMenuSeparator />;
       if ("children" in e)
         return (
-          <Submenu
+          <DropdownMenuSub
+            backLabel={e.title}
             trigger={
-              <View
-                testID={testIDOf(e)}
-                accessibilityLabel={e.subtitle ? `${e.title}, ${e.subtitle}` : e.title}
-                class={rowClass}
+              <DropdownMenuSubTrigger
+                testID={`menu-${e.title.toLowerCase().replace(/\W+/g, "-")}`}
+                description={e.subtitle}
               >
-                <View class="w-5" />
-                {text(e)}
-                <Icon name="chevron" size={14} />
-              </View>
-            }
-            back={
-              <View
-                testID="menu-back"
-                accessibilityLabel={`Back from ${e.title}`}
-                class="h-12 flex-row items-center gap-2 rounded-2xl px-3 active:bg-selected"
-              >
-                <Icon name="back" size={17} />
-                <Text class="text-ink" style={{ fontSize: 16, fontWeight: "600" }}>
-                  {e.title}
-                </Text>
-              </View>
+                {icon(e.symbol)}
+                {e.title}
+              </DropdownMenuSubTrigger>
             }
           >
             {rows(e.children)}
-          </Submenu>
+          </DropdownMenuSub>
+        );
+      if (e.checked === undefined)
+        return (
+          <DropdownMenuItem
+            testID={`menu-${e.id}`}
+            description={e.subtitle}
+            onSelect={() => props.onPick(e.id)}
+          >
+            {icon(e.symbol)}
+            {e.title}
+          </DropdownMenuItem>
         );
       return (
-        <MenuItem
-          testID={testIDOf(e)}
-          role={e.checked === undefined ? "menuitem" : "menuitemradio"}
+        <DropdownMenuCheckboxItem
+          testID={`menu-${e.id}`}
           checked={e.checked}
-          accessibilityLabel={e.subtitle ? `${e.title}, ${e.subtitle}` : e.title}
-          onSelect={() => props.onPick(e.id)}
-          class={rowClass}
+          description={e.subtitle}
+          onChange={() => props.onPick(e.id)}
         >
-          <View class="w-5 items-center">
-            <If when={e.checked}>
-              <Icon name="check" size={17} class="tint-stamp" />
-            </If>
-          </View>
-          {text(e)}
           {icon(e.symbol)}
-        </MenuItem>
+          {e.title}
+        </DropdownMenuCheckboxItem>
       );
     });
   return (
-    <DrawnMenu
+    <DropdownMenu
       testID={props.testID}
       trigger={props.trigger}
       open={props.open}
       onOpenChange={(e) => props.onOpenChange?.(e.open)}
-      placement="bottom"
       align="end"
-      offset={8}
-      margin={8}
-      popupClass={`min-w-[260px] rounded-[26px] border border-rule bg-card p-1.5 origin-top-right transition duration-200 ease-[${css(curve.out)}]`}
-      popupStyle={{ boxShadow: look().menuShadow }}
-      popupStartingClass="opacity-0 scale-95 motion-reduce:scale-100"
-      popupEndingClass="opacity-0 duration-100"
-      backdropClass="bg-black/15"
+      contentClass="min-w-60"
     >
       {rows(props.entries())}
-    </DrawnMenu>
+    </DropdownMenu>
   );
 }

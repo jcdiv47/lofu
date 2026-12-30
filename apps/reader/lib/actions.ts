@@ -1,7 +1,7 @@
 import { PopupMenu } from "lofu/native";
 import { Clipboard, openUrl, platform, signal } from "nsh";
-import { AlertDialog } from "nsh/base";
 import { isAvailable, Menu } from "nsh/desktop";
+import { chooseAction, showAlert } from "../components/Alert";
 import { promptText } from "../components/Prompt";
 import { api, type Bookmark } from "./api";
 import { feel } from "./haptics";
@@ -68,7 +68,7 @@ export const focusSearch = () => searchFocus?.();
 /** What went wrong, with an OK (and the failure's haptic). */
 export const notice = (title: string, description: string) => {
   feel.failed();
-  return AlertDialog.show({
+  return showAlert({
     title,
     description,
     actions: [{ id: "ok", label: "OK", role: "cancel" }],
@@ -211,18 +211,6 @@ export async function systemMenu(
   return id || null;
 }
 
-/** An action sheet with a Cancel, where there's no menu to open (Android). */
-async function actionSheet(title: string, actions: SheetAction[]): Promise<string | null> {
-  const { action } = await AlertDialog.show({
-    title,
-    presentation: platform.os === "web" ? "alert" : "actionSheet",
-    closeOnBackdropPress: true,
-    closeOnEscape: true,
-    actions: [...actions, { id: "cancel", label: "Cancel", role: "cancel" }],
-  });
-  return action == null || action === "cancel" ? null : action;
-}
-
 const move = (b: Bookmark, to: string | null) => {
   if (!inTrash(b) && b.collectionId === to) return;
   feel.place();
@@ -253,7 +241,7 @@ export async function chooseDestination(b: Bookmark, at?: At) {
     if (id?.startsWith("to:")) move(b, id.slice(3) || null);
     return;
   }
-  const action = await actionSheet(
+  const action = await chooseAction(
     "Move to",
     destinations(b)
       .filter((d) => !d.here)
@@ -286,7 +274,7 @@ export async function deleteBookmark(b: Bookmark): Promise<boolean> {
     void trashBookmark(b.id).catch(() => {});
     return true;
   }
-  const { action } = await AlertDialog.show({
+  const { action } = await showAlert({
     title: "Delete permanently?",
     description: `“${b.title || b.domain}” will be deleted from all your devices. This can't be undone.`,
     actions: [
@@ -514,7 +502,7 @@ export async function showBookmarkMenu(b: Bookmark, o: BookmarkMenuOptions = {})
     else actions.find((a) => a.id === id)?.run();
     return;
   }
-  const action = await actionSheet(
+  const action = await chooseAction(
     b.title || b.domain,
     actions.map((a) => ({
       id: a.id,
@@ -606,7 +594,7 @@ export async function showSourceMenu(s: Source, at?: At, onGone?: () => void) {
         ]),
         at,
       )
-    : await actionSheet(
+    : await chooseAction(
         title,
         actions.filter((a) => !a.disabled),
       );
@@ -637,7 +625,7 @@ const renameCollectionPrompt = (id: string) =>
 
 async function confirmDeleteCollection(id: string, onGone?: () => void) {
   const n = countFor({ kind: "collection", id });
-  const { action } = await AlertDialog.show({
+  const { action } = await showAlert({
     title: `Delete “${collectionName(id)}”?`,
     description: n > 0 ? "Its bookmarks go to Unsorted." : "It's empty.",
     actions: [
@@ -670,7 +658,7 @@ const renameTagPrompt = (name: string, onGone?: () => void) =>
 
 async function confirmDeleteTag(name: string, onGone?: () => void) {
   const n = countFor({ kind: "tag", name });
-  const { action } = await AlertDialog.show({
+  const { action } = await showAlert({
     title: `Delete #${name}?`,
     description: `It comes off ${n} bookmark${n === 1 ? "" : "s"}; the bookmarks stay.`,
     actions: [
