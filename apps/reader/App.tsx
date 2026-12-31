@@ -385,7 +385,11 @@ function Desktop(props: { onReconnect: () => void }) {
               onPress={() => setPrefs({ sidebarHidden: true })}
             />
           </View>
-          <Sources selected={() => source()} onSelect={select} />
+          <Sources
+            selected={() => source()}
+            onSelect={select}
+            onSettings={isAvailable ? undefined : () => settingsOpen.set(true)}
+          />
         </View>
       </If>
       <View class="flex-1 bg-paper">
