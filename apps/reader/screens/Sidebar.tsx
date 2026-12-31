@@ -2,7 +2,14 @@ import type { TouchProps, ViewStyle } from "nsh";
 import { cleanup, effect, PanResponder, reduceMotion, Scroll, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { PageList } from "../components/PageList";
-import { focusRing, Icon, type IconName, SyncStatus, syncStatus } from "../components/ui";
+import {
+  focusRing,
+  Icon,
+  IconButton,
+  type IconName,
+  SyncStatus,
+  syncStatus,
+} from "../components/ui";
 import { newCollectionPrompt, showSourceMenu } from "../lib/actions";
 import { fonts, glyphColors, look } from "../lib/look";
 import { css, curve, motion } from "../lib/motion";
@@ -75,9 +82,15 @@ const ROW = 31;
  * Where the library can be looked at from, in the desktop's sidebar: All
  * Bookmarks, Unsorted, Favorites and Highlights, then collections and tags
  * under headings that fold their section away when clicked, and the Trash
- * last (phones have `Home`). Settings are in the app menu (⌘,).
+ * last (phones have `Home`). Settings are in the app menu (⌘,), or behind a
+ * gear at the foot where there is none.
  */
-export function Sources(props: { selected: () => Source | null; onSelect: (s: Source) => void }) {
+export function Sources(props: {
+  selected: () => Source | null;
+  onSelect: (s: Source) => void;
+  /** No app menu to open Settings from (the web, an iPad): a gear does. */
+  onSettings?: () => void;
+}) {
   // On glass, selection and hover darken what's behind instead of covering it.
   const row = (
     /** Reactive in a recycled row (the tags'), whose kind of source stays the same. */
@@ -330,7 +343,7 @@ export function Sources(props: { selected: () => Source | null; onSelect: (s: So
           </View>
         </If>
       </Scroll>
-      <SyncFoot />
+      <SyncFoot onSettings={props.onSettings} />
     </View>
   );
 }
@@ -339,9 +352,9 @@ export function Sources(props: { selected: () => Source | null; onSelect: (s: So
  * The sidebar's foot: empty while sync is fine. Offline, a failed sync or
  * changes waiting to be sent show there, as a pill that tries again (⌘R
  * too); a sync that takes a while shows a faint "Syncing…". When it last
- * synced is in Settings.
+ * synced is in Settings, whose gear is here where no app menu has them.
  */
-function SyncFoot() {
+function SyncFoot(props: { onSettings?: () => void }) {
   const slow = signal(false);
   effect(() => {
     if (!syncing()) {
@@ -357,17 +370,25 @@ function SyncFoot() {
       testID="sync-foot"
       // Says how sync goes even while the foot is empty.
       accessibilityLabel={syncStatus()}
-      class="px-2.5"
+      class="flex-row items-center gap-1 px-2.5"
       style={{ minHeight: 12, paddingBottom: 10 }}
     >
+      <If when={props.onSettings}>
+        <IconButton
+          name="settings"
+          label="Settings"
+          testID="settings"
+          onPress={() => props.onSettings?.()}
+        />
+      </If>
       <If when={shown()}>
         <Button
           accessibilityLabel={`${syncStatus()}. Sync now`}
           testID="sidebar-sync"
           disabled={syncing()}
           onPress={() => void sync()}
-          class={`h-7 flex-row items-center gap-1.5 self-start rounded-full bg-ink/6 px-2.5 hover:bg-ink/9 active:opacity-60 ${focusRing}`}
-          style={{ maxWidth: "100%" }}
+          class={`h-7 flex-row items-center gap-1.5 rounded-full bg-ink/6 px-2.5 hover:bg-ink/9 active:opacity-60 ${focusRing}`}
+          style={{ flexShrink: 1 }}
         >
           <SyncStatus class="min-w-0 shrink" />
         </Button>

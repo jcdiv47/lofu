@@ -1473,6 +1473,32 @@ test("desktop: the library's view is a list, cards, headlines or a moodboard", a
   await app.waitFor("id:headline-bb");
 });
 
+test("web: a gear in the sidebar opens Settings, which signs out", async () => {
+  const app = await open("./App.tsx", {
+    ...saved,
+    platform: "web",
+    width: 1200,
+    height: 800,
+    network: readable,
+  });
+  await app.waitFor("text:Article a");
+  await app.press("label:Settings");
+  await app.waitFor("id:settings-library");
+  await app.press("id:settings-done");
+  await app.waitUntil(() => !app.shows("id:settings-library"));
+  await app.press("label:Settings");
+  app.onDialog(() => "Sign Out");
+  await app.press("id:settings-sign-out");
+  await app.waitFor("text:Your Server");
+  expect(app.storage().token).toBeUndefined();
+});
+
+test("desktop: the sidebar has no gear: Settings are in the app menu", async () => {
+  const app = await open("./App.tsx", { ...desktop, network: readable });
+  await app.waitFor("text:Article a");
+  expect(app.shows("label:Settings")).toBe(false);
+});
+
 test("web: the sort and view menus are the app's own", async () => {
   const app = await open("./App.tsx", {
     ...saved,
