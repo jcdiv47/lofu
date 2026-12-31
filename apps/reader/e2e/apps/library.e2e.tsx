@@ -55,13 +55,11 @@ test("signs in, browses sources, searches and reads", async () => {
     await app.press("id:home-search");
   }
   await app.wait(300);
-  // The phone's keyboard may be a Pinyin one, which splits words into
-  // syllables ("sq li te") and takes a space as a choice, but leaves a word
-  // that starts with a capital alone.
-  const query = desktop ? "write-ahead log" : "Sqlite";
-  for (const c of query) {
-    await app.keyboard.press(c === " " ? "space" : c === "S" ? "shift+s" : c);
-  }
+  // One word on the phone, whose keyboard may be a Pinyin one: there a space
+  // picks a candidate. It shows the word split into syllables ("sq li te"),
+  // which mustn't reach the search.
+  const query = desktop ? "write-ahead log" : "sqlite";
+  for (const c of query) await app.keyboard.press(c === " " ? "space" : c);
   if (desktop) {
     // A wide window searches once Return commits it, as Raindrop's.
     await app.keyboard.press("enter");

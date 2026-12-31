@@ -297,6 +297,19 @@ pub mod ios {
         }
     }
 
+    /// What was typed in a text field. While Pinyin composes a word, UIKit
+    /// shows it with six-per-em spaces between its syllables ("sq li te"),
+    /// which are part of the field's text and which no one typed.
+    ///
+    /// # Safety
+    ///
+    /// `field` is a `UITextField`, on the main thread.
+    unsafe fn typed_text(field: &AnyObject) -> String {
+        let text: Option<Retained<NSString>> = unsafe { msg_send![field, text] };
+        text.map(|t| t.to_string().replace('\u{2006}', ""))
+            .unwrap_or_default()
+    }
+
     struct SearchField {
         root: Retained<UIView>,
         glass: Retained<AnyObject>,
@@ -356,9 +369,7 @@ pub mod ios {
                 let emit = |cx: &ComponentContext, name: &'static str| {
                     let cx = cx.clone();
                     move |sender: &AnyObject| {
-                        let text: Option<Retained<NSString>> = msg_send![sender, text];
-                        let value = text.map(|t| t.to_string()).unwrap_or_default();
-                        cx.emit(name, serde_json::json!({ "value": value }));
+                        cx.emit(name, serde_json::json!({ "value": typed_text(sender) }));
                     }
                 };
                 on(&field, EDITING_CHANGED, emit(&cx, "change"));
@@ -414,9 +425,9 @@ pub mod ios {
                 match name {
                     "value" => {
                         let value = value.and_then(JsonValue::as_str).unwrap_or("");
-                        let now: Option<Retained<NSString>> = msg_send![field, text];
-                        // Only when it differs: setting the text moves the caret to its end.
-                        if now.map(|t| t.to_string()).unwrap_or_default() != value {
+                        // Only when it differs: setting the text moves the caret
+                        // to its end, and ends a word being composed.
+                        if typed_text(field) != value {
                             let _: () = msg_send![field, setText: &*NSString::from_str(value)];
                         }
                     }
