@@ -24,7 +24,14 @@ import {
   ItemContent,
   ItemDescription,
   ItemTitle,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  ThemeScope,
   Button as UiButton,
+  Input as UiInput,
+  type InputRef as UiInputRef,
 } from "nsh-ui";
 import logo from "../assets/logo.png";
 import { SheetHeader } from "../components/Sheet";
@@ -83,6 +90,8 @@ function useConnection(onDone: () => void) {
   const server = signal("");
   const token = signal("");
   const error = signal("");
+  /** The field `error` is about, when it's about one. */
+  const wrong = signal<"server" | "token" | null>(null);
   const busy = signal(false);
   /** The saved server and token: Connect has something to do once they're edited. */
   const saved = signal({ server: "", token: "" });
@@ -102,15 +111,18 @@ function useConnection(onDone: () => void) {
     if (!/^https?:\/\//.test(s.server)) {
       feel.failed();
       error.set("The address starts with https:// (or http:// on your own network).");
+      wrong.set("server");
       return;
     }
     if (!s.token) {
       feel.failed();
       error.set(`Paste a token from “${TOKEN_COMMAND}” on the server.`);
+      wrong.set("token");
       return;
     }
     busy.set(true);
     error.set("");
+    wrong.set(null);
     try {
       await api.check(s);
       await saveSettings(s);
@@ -126,7 +138,14 @@ function useConnection(onDone: () => void) {
   };
   const edited = () =>
     normalizeServer(server()) !== saved().server || token().trim() !== saved().token;
-  return { server, token, error, busy, saved, connect, edited };
+  /** Typing in a field: what was said about the last try goes. */
+  const type = (id: "server" | "token", value: string) =>
+    batch(() => {
+      (id === "server" ? server : token).set(value);
+      error.set("");
+      wrong.set(null);
+    });
+  return { server, token, error, wrong, busy, connect, edited, type };
 }
 
 /** The app's icon, the mascot, on its tile. */
@@ -201,10 +220,7 @@ export function Connect(props: { onDone: () => void; onCancel?: () => void; firs
       }}
       // The token is a password: never shown, on first launch either.
       masked={id === "token"}
-      onChange={({ value }) => {
-        (id === "server" ? c.server : c.token).set(value);
-        c.error.set("");
-      }}
+      onChange={({ value }) => c.type(id, value)}
       onSubmit={() =>
         id === "server" ? tokenInput?.focus() : void c.connect(() => tokenInput?.blur())
       }
@@ -362,6 +378,18 @@ const tabs = (): { id: SettingsTab; label: string; icon: IconName }[] => [
   ...(onDisk ? [{ id: "offline" as const, label: "Offline", icon: "download" as const }] : []),
 ];
 
+/** nsh-ui's tabs as tall as an icon over a label. */
+const toolbarTabs = {
+  "tabs-list": "transparent",
+  "tabs-list-padding": "0px",
+  "tabs-list-height-md": "46px",
+  "tabs-list-height-md-touch": "46px",
+  "tabs-trigger-radius": "8px",
+};
+
+/** A tab's pane, as tall as its groups: the Mac's window sizes to it. */
+const pane = "flex-none gap-5 px-6 pt-5 pb-6";
+
 /** The window's title: the tab shown, as the Mac's Settings windows have it. */
 export const tabTitle = (t: SettingsTab) => tabs().find((x) => x.id === t)?.label ?? "Settings";
 
@@ -397,62 +425,65 @@ export function SettingsPanes(props: {
           </View>
         )}
       </If>
-      <View
-        desktop={{ windowDrag: true }}
-        class="flex-row justify-center gap-1 border-b border-rule-soft px-4 pt-1 pb-2"
+      <Tabs
+        value={props.tab()}
+        onChange={({ value }) => props.onTab(value as SettingsTab)}
+        class="gap-0"
       >
-        <Each of={tabs()} key={(t) => t.id}>
-          {(t) => (
-            <Button
-              testID={`settings-tab-${t().id}`}
-              accessibilityLabel={t().label}
-              accessibilityState={{ selected: props.tab() === t().id }}
-              onPress={() => props.onTab(t().id)}
-              class={`items-center gap-0.5 rounded-lg px-2.5 pt-1.5 pb-1 active:opacity-60 ${focusRing} ${
-                props.tab() === t().id ? "bg-selected" : "hover:bg-card-hover"
-              }`}
-              style={{ minWidth: 64 }}
-            >
-              <Icon
-                name={t().icon}
-                size={20}
-                class={props.tab() === t().id ? "tint-ink" : "tint-ink-faint"}
-              />
-              <Text
-                class={props.tab() === t().id ? "text-ink" : "text-ink-faint"}
-                style={{ fontSize: 11.5 }}
-              >
-                {t().label}
-              </Text>
-            </Button>
-          )}
-        </Each>
-      </View>
-      <View class="gap-5 px-6 pt-5 pb-6">
-        {() => {
-          switch (props.tab()) {
-            case "reading":
-              return (
-                <>
-                  <OpeningBookmarks />
-                  <OpenAsPages />
-                  <DatesAndTimes />
-                </>
-              );
-            case "offline":
-              return <OfflineReading />;
-            default:
-              return <ConnectionPane onReconnect={props.onReconnect} />;
-          }
-        }}
-        <If when={props.onDone}>
-          <View class="flex-row justify-end">
-            <UiButton variant="secondary" testID="settings-done" onPress={() => props.onDone?.()}>
-              Done
-            </UiButton>
-          </View>
+        <View
+          desktop={{ windowDrag: true }}
+          class="flex-row justify-center border-b border-rule-soft px-4 pt-1 pb-2"
+        >
+          {/* The Mac's toolbar tabs: an icon over its label, on no track. */}
+          <ThemeScope tokens={toolbarTabs}>
+            <TabsList accessibilityLabel="Settings" class="gap-1">
+              <Each of={tabs()} key={(t) => t.id}>
+                {(t) => (
+                  <TabsTrigger
+                    value={t().id}
+                    testID={`settings-tab-${t().id}`}
+                    accessibilityLabel={t().label}
+                  >
+                    <View class="items-center gap-0.5" style={{ minWidth: 48 }}>
+                      <Icon
+                        name={t().icon}
+                        size={20}
+                        class={props.tab() === t().id ? "tint-ink" : "tint-ink-soft"}
+                      />
+                      <Text
+                        class={props.tab() === t().id ? "text-ink" : "text-ink-soft"}
+                        style={{ fontSize: 11.5, lineHeight: 15 }}
+                      >
+                        {t().label}
+                      </Text>
+                    </View>
+                  </TabsTrigger>
+                )}
+              </Each>
+            </TabsList>
+          </ThemeScope>
+        </View>
+        <TabsContent value="connection" class={pane}>
+          <ConnectionPane onReconnect={props.onReconnect} />
+        </TabsContent>
+        <TabsContent value="reading" class={pane}>
+          <OpeningBookmarks />
+          <OpenAsPages />
+          <DatesAndTimes />
+        </TabsContent>
+        <If when={onDisk}>
+          <TabsContent value="offline" class={pane}>
+            <OfflineReading />
+          </TabsContent>
         </If>
-      </View>
+      </Tabs>
+      <If when={props.onDone}>
+        <View class="flex-row justify-end px-6 pb-6">
+          <UiButton variant="secondary" testID="settings-done" onPress={() => props.onDone?.()}>
+            Done
+          </UiButton>
+        </View>
+      </If>
     </View>
   );
 }
@@ -497,9 +528,11 @@ const lastSyncText = (now: number) => {
 function ConnectionPane(props: { onReconnect: () => void }) {
   const c = useConnection(props.onReconnect);
   const now = useNow();
-  let tokenInput: InputRef | null = null;
+  let tokenInput: UiInputRef | null = null;
   const rowField = (id: "server" | "token", placeholder: string) => (
-    <Input
+    <UiInput
+      size="sm"
+      invalid={c.wrong() === id}
       testID={id}
       accessibilityLabel={id === "server" ? "Address" : "Token"}
       value={id === "server" ? c.server() : c.token()}
@@ -512,16 +545,11 @@ function ConnectionPane(props: { onReconnect: () => void }) {
         if (id === "token") tokenInput = r;
       }}
       masked={id === "token"}
-      onChange={({ value }) => {
-        (id === "server" ? c.server : c.token).set(value);
-        c.error.set("");
-      }}
+      onChange={({ value }) => c.type(id, value)}
       onSubmit={() =>
         id === "server" ? tokenInput?.focus() : void c.connect(() => tokenInput?.blur())
       }
-      // Read as a value, right-aligned in its row, until it's clicked into.
-      class="flex-1 rounded-[6px] px-1.5 text-ink placeholder:text-ink-faint focus:bg-control"
-      style={{ height: 26, fontSize: body, textAlign: "right" }}
+      class="my-1.5 flex-1"
     />
   );
   return (
@@ -928,8 +956,11 @@ function OpenAsPages() {
       </Each>
       <Row label="Add a site" first={!skipDomains().length}>
         <View class="flex-1 flex-row items-center justify-end gap-2">
-          <Input
+          <UiInput
+            size="sm"
+            invalid={!!s.error()}
             testID="sites-new"
+            accessibilityLabel="Add a site"
             value={s.draft()}
             placeholder="example.com"
             autoCapitalize="none"
@@ -941,8 +972,7 @@ function OpenAsPages() {
               s.error.set("");
             }}
             onSubmit={() => void s.add()}
-            class="flex-1 rounded-[6px] px-1.5 text-ink placeholder:text-ink-faint focus:bg-control"
-            style={{ height: 26, fontSize: body, textAlign: "right" }}
+            class="my-1.5 flex-1"
           />
           <UiButton
             variant="outline"
@@ -1453,20 +1483,15 @@ function PhoneSites() {
               class="flex-1 text-ink placeholder:text-ink-faint"
               style={{ height: 52, fontSize: 17 }}
             />
-            <Button
+            <UiButton
+              variant="outline"
+              size="sm"
               testID="sites-add"
-              accessibilityLabel="Add"
               disabled={s.busy() || !s.draft().trim()}
               onPress={() => void s.add()}
-              class={`h-11 justify-center pl-3 active:opacity-60 ${focusRing}`}
             >
-              <Text
-                class={s.draft().trim() && !s.busy() ? "text-stamp" : "text-ink-faint"}
-                style={{ fontSize: 17 }}
-              >
-                Add
-              </Text>
-            </Button>
+              Add
+            </UiButton>
           </View>
           <Text
             testID={s.error() ? "sites-error" : undefined}

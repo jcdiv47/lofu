@@ -74,7 +74,8 @@
   "theme": {
     "cssVars": {
       "theme": {
-        "button-radius": "999px"
+        "button-radius": "999px",
+        "tabs-trigger-selected-shadow": "0"
       },
       "light": {
         "paper": "#f3ece0",
@@ -123,7 +124,13 @@
         "input": "var(--rule-strong)",
         "ring": "var(--stamp)",
         "button-outline": "var(--control)",
-        "button-outline-hover": "var(--selected)"
+        "button-outline-hover": "var(--selected)",
+        "input-background": "var(--control)",
+        "input-border": "var(--rule)",
+        "input-border-focus": "var(--ink-faint)",
+        "input-ring": "var(--selected)",
+        "tabs-trigger-selected": "var(--selected)",
+        "tabs-trigger-selected-border": "transparent"
       },
       "dark": {
         "paper": "#1b1915",
@@ -172,7 +179,13 @@
         "input": "var(--rule-strong)",
         "ring": "var(--stamp)",
         "button-outline": "var(--control)",
-        "button-outline-hover": "var(--rule-strong)"
+        "button-outline-hover": "var(--rule-strong)",
+        "input-background": "var(--control)",
+        "input-border": "var(--rule)",
+        "input-border-focus": "var(--ink-faint)",
+        "input-ring": "var(--selected)",
+        "tabs-trigger-selected": "var(--selected)",
+        "tabs-trigger-selected-border": "transparent"
       }
     }
   },

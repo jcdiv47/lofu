@@ -1745,6 +1745,28 @@ test("signing out warns of changes that haven't reached the server", async () =>
   expect(app.storage().token).toBe("lofu_test");
 });
 
+test("desktop: Settings' tabs answer the arrows, and a refused field says so", async () => {
+  const app = await open("./App.tsx", { ...desktop, network: readable });
+  await app.waitFor("text:Article a");
+  await app.keyboard.press("mod+,");
+  await app.press("role:tab[Connection]");
+  await app.clear("id:server");
+  await app.type("id:server", "ftp://lofu.test");
+  await app.press("id:connect");
+  await app.waitFor("text:/^The address starts with/");
+  // Typing again takes the answer back.
+  await app.type("id:server", "x");
+  await app.waitFor("text:The lofu server on your network or tailnet.");
+  // From the address, the first stop of the pane, back to the tabs.
+  await app.keyboard.press("shift+tab");
+  await app.keyboard.press("shift+tab");
+  await app.keyboard.press("right");
+  await app.waitFor("text:Opening bookmarks");
+  expect(app.shows("id:server")).toBe(false);
+  await app.keyboard.press("left");
+  await app.waitFor("id:server");
+});
+
 test("desktop: Settings removes what is kept for offline reading, once confirmed", async () => {
   // Headless there are no files, and so no Offline tab: these stand in.
   const files = new Map<string, string>();
