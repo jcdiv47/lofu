@@ -205,9 +205,8 @@ export function IconButton(props: {
 
 /**
  * The app's text buttons: `primary` (filled with the stamp: Save, Create,
- * Connect), `secondary` (a capsule on the glass of Settings' groups),
- * `destructive` (that capsule, its title red) and `cancel` (a quiet grey
- * pill beside a primary). `compact`: the Mac's dialogs' smaller buttons.
+ * Connect) and `cancel` (a quiet grey pill beside a primary). `compact`:
+ * the Mac's dialogs' smaller buttons. Settings' buttons are nsh-ui's.
  */
 /**
  * A button's press: it gives a little under the finger (and dims, as each
@@ -219,7 +218,7 @@ export const press = `transition duration-150 ease-[${css(curve.out)}] motion-sa
 export function ActionButton(props: {
   label: string;
   onPress: () => void;
-  variant?: "primary" | "secondary" | "destructive" | "cancel";
+  variant?: "primary" | "cancel";
   /** Its action runs: screen readers say so, and it shows dimmed. */
   busy?: boolean;
   disabled?: boolean;
@@ -229,17 +228,10 @@ export function ActionButton(props: {
 }) {
   const variant = () => props.variant ?? "primary";
   const pad = () => (props.compact ? "px-4 py-[3px]" : "px-5 py-2.5");
-  const box = () => {
-    switch (variant()) {
-      case "primary":
-        return `rounded-full bg-stamp ${pad()} active:opacity-70`;
-      case "secondary":
-      case "destructive":
-        return "rounded-full border border-group-edge bg-control px-4 py-2 active:opacity-60";
-      default:
-        return `rounded-full bg-field ${pad()} active:opacity-60`;
-    }
-  };
+  const box = () =>
+    variant() === "primary"
+      ? `rounded-full bg-stamp ${pad()} active:opacity-70`
+      : `rounded-full bg-field ${pad()} active:opacity-60`;
   return (
     <Button
       ref={props.ref}
@@ -251,16 +243,9 @@ export function ActionButton(props: {
       class={`${box()} ${press} ${focusRing} disabled:opacity-50 ${props.busy ? "opacity-60" : ""}`}
     >
       <Text
-        class={
-          variant() === "primary"
-            ? "text-on-fill"
-            : variant() === "destructive"
-              ? "text-stamp"
-              : "text-ink"
-        }
+        class={variant() === "primary" ? "text-on-fill" : "text-ink"}
         style={{
-          fontSize:
-            props.compact || variant() === "secondary" || variant() === "destructive" ? 13.5 : 14.5,
+          fontSize: props.compact ? 13.5 : 14.5,
           fontWeight: variant() === "primary" ? "600" : "500",
         }}
       >

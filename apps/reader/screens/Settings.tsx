@@ -18,8 +18,15 @@ import {
 } from "nsh";
 import { AlertDialog, Button, Input, Radio, RadioGroup } from "nsh/base";
 import { isAvailable as desktopApp, Menu } from "nsh/desktop";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemTitle,
+  Button as UiButton,
+} from "nsh-ui";
 import logo from "../assets/logo.png";
-import { nativeControls, SystemGlassButton } from "../components/native";
 import { SheetHeader } from "../components/Sheet";
 import { ActionButton, ErrorText, focusRing, Icon, type IconName, press } from "../components/ui";
 import { hasBrowser, openWays, systemMenu, systemMenus } from "../lib/actions";
@@ -61,8 +68,6 @@ import { Wordmark } from "./Sidebar";
  * their own, the current one checked.
  */
 const popUps = desktopApp;
-/** The system's glass buttons, where the Mac has them (`components/native.tsx`). */
-const systemButtons = nativeControls && platform.os === "macos";
 /** The rows' text: the Mac's is smaller, as its controls are. */
 const body = popUps ? 13.5 : 15;
 
@@ -442,7 +447,9 @@ export function SettingsPanes(props: {
         }}
         <If when={props.onDone}>
           <View class="flex-row justify-end">
-            <GroupButton label="Done" testID="settings-done" onPress={() => props.onDone?.()} />
+            <UiButton variant="secondary" testID="settings-done" onPress={() => props.onDone?.()}>
+              Done
+            </UiButton>
           </View>
         </If>
       </View>
@@ -532,12 +539,16 @@ function ConnectionPane(props: { onReconnect: () => void }) {
           >
             {c.error() || "The lofu server on your network or tailnet."}
           </Text>
-          <GroupButton
-            label={c.busy() ? "Connecting…" : "Connect"}
+          <UiButton
+            variant="outline"
+            size="sm"
             testID="connect"
-            disabled={c.busy() || !c.edited()}
+            loading={c.busy()}
+            disabled={!c.edited()}
             onPress={() => void c.connect(() => tokenInput?.blur())}
-          />
+          >
+            {c.busy() ? "Connecting…" : "Connect"}
+          </UiButton>
         </View>
       </Group>
       <Group>
@@ -547,24 +558,113 @@ function ConnectionPane(props: { onReconnect: () => void }) {
         <Row label="Waiting to send">
           <Value testID="settings-waiting">{String(outbox().length)}</Value>
         </Row>
-        <Row label="Last synced">
-          <Value testID="settings-synced">{lastSyncText(now())}</Value>
-        </Row>
-        <View class="flex-row items-center justify-between border-t border-group-edge px-3.5 py-2">
-          <GroupButton
-            label="Sync Now"
-            testID="settings-sync"
-            disabled={syncing()}
-            onPress={() => void sync()}
-          />
-          <GroupButton
-            label="Sign Out…"
-            testID="settings-sign-out"
-            onPress={() => void signOut()}
-          />
-        </View>
+        <ActionItem title="Last synced" note={lastSyncText(now())} noteTestID="settings-synced">
+          <SyncButton />
+        </ActionItem>
+      </Group>
+      <Group>
+        <SignOutItem first />
       </Group>
     </>
+  );
+}
+
+/**
+ * A setting that is something to do: what it is, a line about it, and its
+ * button at the end. The Mac's groups and the phone's cards both have it,
+ * each in its own type and rules. Red is the destructive buttons' alone.
+ */
+function ActionItem(props: {
+  title: string;
+  note: string;
+  noteTestID?: string;
+  first?: boolean;
+  /** In a phone's card, which pads its rows itself. */
+  phone?: boolean;
+  children: JSX.Element;
+}) {
+  return (
+    <>
+      <If when={!props.first}>
+        <View class={props.phone ? "h-px bg-rule-soft" : "h-px bg-group-edge"} />
+      </If>
+      {/* Its edge, drawn by none of its looks here, takes a point: the text
+          keeps to the other rows' line. */}
+      <Item size="sm" class={props.phone ? "-mx-px px-0 py-3" : "px-[13px] py-2"}>
+        <ItemContent class="gap-0.5">
+          <ItemTitle>
+            <Text class="text-ink" style={{ fontSize: props.phone ? 17 : body, fontWeight: "400" }}>
+              {props.title}
+            </Text>
+          </ItemTitle>
+          <ItemDescription>
+            <Text
+              testID={props.noteTestID}
+              class="text-ink-soft"
+              style={
+                props.phone ? { fontSize: 13, lineHeight: 18 } : { fontSize: 12, lineHeight: 16 }
+              }
+            >
+              {props.note}
+            </Text>
+          </ItemDescription>
+        </ItemContent>
+        <ItemActions>{props.children}</ItemActions>
+      </Item>
+    </>
+  );
+}
+
+function SyncButton() {
+  return (
+    <UiButton
+      variant="outline"
+      size="sm"
+      testID="settings-sync"
+      disabled={syncing()}
+      onPress={() => void sync()}
+    >
+      Sync Now
+    </UiButton>
+  );
+}
+
+/** This device, in the words of its settings. */
+const here = platform.os === "macos" ? "this Mac" : "this device";
+
+/**
+ * Signing out, apart from the rows that change nothing for good. Its button
+ * spins while what's waiting is sent, which comes before the question.
+ */
+function SignOutItem(props: { first?: boolean; phone?: boolean; onSignedOut?: () => void }) {
+  const leaving = signal(false);
+  const leave = async () => {
+    if (leaving()) return;
+    leaving.set(true);
+    try {
+      if (await signOut()) props.onSignedOut?.();
+    } finally {
+      leaving.set(false);
+    }
+  };
+  return (
+    <ActionItem
+      title="Sign out"
+      note={`Removes your library from ${here}. It stays on the server.`}
+      first={props.first}
+      phone={props.phone}
+    >
+      <UiButton
+        variant="destructive"
+        size="sm"
+        icon="log-out"
+        testID="settings-sign-out"
+        loading={leaving()}
+        onPress={() => void leave()}
+      >
+        Sign Out…
+      </UiButton>
+    </ActionItem>
   );
 }
 
@@ -620,38 +720,6 @@ function Row(props: { label: string; first?: boolean; children: JSX.Element }) {
       </Text>
       <View class="flex-1 flex-row items-center justify-end">{props.children}</View>
     </View>
-  );
-}
-
-/** A group's button: the system's glass one on the Mac, the app's own capsule elsewhere. */
-function GroupButton(props: {
-  label: string;
-  testID: string;
-  onPress: () => void;
-  disabled?: boolean;
-  /** It deletes something: its title is red. */
-  destructive?: boolean;
-}) {
-  if (systemButtons)
-    return (
-      <SystemGlassButton
-        title={props.label}
-        label={props.label}
-        controlSize="large"
-        tint={props.destructive ? look().stamp : undefined}
-        testID={props.testID}
-        disabled={props.disabled}
-        onPress={props.onPress}
-      />
-    );
-  return (
-    <ActionButton
-      variant={props.destructive ? "destructive" : "secondary"}
-      label={props.label}
-      testID={props.testID}
-      disabled={props.disabled}
-      onPress={props.onPress}
-    />
   );
 }
 
@@ -814,19 +882,19 @@ function useSites() {
   return { draft, error, busy, add, remove };
 }
 
-/** A round − that takes a site off the list. */
+/** Takes a site off the list: at once, since adding it again undoes it. */
 function RemoveSite(props: { site: string; disabled: boolean; onPress: () => void }) {
   return (
-    <View
-      role="button"
+    <UiButton
+      variant="outline"
+      size="xs"
+      iconOnly
+      icon="minus"
       testID={`sites-remove-${props.site}`}
       accessibilityLabel={`Remove ${props.site}`}
       disabled={props.disabled}
       onPress={props.onPress}
-      class={`h-5 w-5 items-center justify-center rounded-full border border-ink-faint active:opacity-60 ${focusRing}`}
-    >
-      <Icon name="minus" size={10} />
-    </View>
+    />
   );
 }
 
@@ -876,12 +944,15 @@ function OpenAsPages() {
             class="flex-1 rounded-[6px] px-1.5 text-ink placeholder:text-ink-faint focus:bg-control"
             style={{ height: 26, fontSize: body, textAlign: "right" }}
           />
-          <GroupButton
-            label="Add"
+          <UiButton
+            variant="outline"
+            size="sm"
             testID="sites-add"
             disabled={s.busy() || !s.draft().trim()}
             onPress={() => void s.add()}
-          />
+          >
+            Add
+          </UiButton>
         </View>
       </Row>
     </Group>
@@ -953,7 +1024,7 @@ function useOffline() {
     if (downloading()) return;
     untracked(() => void keptBytes().then((n) => bytes.set(n)));
   });
-  const here = platform.os === "macos" ? "this Mac" : "this device";
+  const removing = signal(false);
   const status = () => {
     const d = downloading();
     if (d) return `Downloading ${d.done} of ${d.total}…`;
@@ -974,7 +1045,14 @@ function useOffline() {
         { id: "cancel", label: "Cancel", role: "cancel" },
       ],
     });
-    if (action === "remove") await clearArticles();
+    if (action !== "remove" || removing()) return;
+    removing.set(true);
+    try {
+      await clearArticles();
+      feel.remove();
+    } finally {
+      removing.set(false);
+    }
   };
   const options = (): Option<KeepMode>[] =>
     keepModes.map((m) => ({ value: m.mode, label: m.label }));
@@ -984,60 +1062,99 @@ function useOffline() {
   };
   const canDownload = () => !downloading() && !offline() && keepMode() !== "opened";
   const download = () => void prefetchArticles(bookmarks(), true);
-  return { bytes, here, status, remove, options, set, canDownload, download };
+  return { status, remove, removing, options, set, canDownload, download };
 }
 
 function OfflineReading() {
   const o = useOffline();
   return (
-    <Group
-      title="Reading offline"
-      footer={
-        <Note>
-          Articles you open are kept too, with their pictures, so they open without the server.
-        </Note>
-      }
-    >
-      <If
-        when={popUps}
-        else={
-          <Choices
-            label="Download ahead"
-            id={(v) => `keep-${v}`}
-            options={o.options}
-            value={keepMode}
-            onChange={o.set}
-          />
+    <>
+      <Group
+        title="Reading offline"
+        footer={
+          <Note>
+            Articles you open are kept too, with their pictures, so they open without the server.
+          </Note>
         }
       >
-        <Row label="Download ahead" first>
-          <PopUp
-            testID="keep"
-            label="Download ahead"
-            options={o.options}
-            value={keepMode}
-            onChange={o.set}
-          />
-        </Row>
-      </If>
-      <Row label={`On ${o.here}`}>
-        <Value testID="offline-status">{o.status()}</Value>
-      </Row>
-      <View class="flex-row items-center justify-between border-t border-group-edge px-3.5 py-2">
-        <GroupButton
-          label="Download Now"
-          testID="offline-download"
-          disabled={!o.canDownload()}
-          onPress={o.download}
-        />
-        <GroupButton
-          label={`Remove from ${o.here === "this Mac" ? "This Mac" : "This Device"}…`}
-          testID="offline-remove"
-          disabled={!!downloading() || keptCount() === 0}
-          onPress={() => void o.remove()}
-        />
-      </View>
-    </Group>
+        <If
+          when={popUps}
+          else={
+            <Choices
+              label="Download ahead"
+              id={(v) => `keep-${v}`}
+              options={o.options}
+              value={keepMode}
+              onChange={o.set}
+            />
+          }
+        >
+          <Row label="Download ahead" first>
+            <PopUp
+              testID="keep"
+              label="Download ahead"
+              options={o.options}
+              value={keepMode}
+              onChange={o.set}
+            />
+          </Row>
+        </If>
+        <DownloadItem o={o} />
+      </Group>
+      <Group>
+        <RemoveDownloadsItem o={o} first />
+      </Group>
+    </>
+  );
+}
+
+type Offline = ReturnType<typeof useOffline>;
+
+/** What is kept here, how far a download is, and fetching the rest now. */
+function DownloadItem(props: { o: Offline; phone?: boolean }) {
+  return (
+    <ActionItem
+      title={`On ${here}`}
+      note={props.o.status()}
+      noteTestID="offline-status"
+      phone={props.phone}
+    >
+      <UiButton
+        variant="outline"
+        size="sm"
+        icon="download"
+        testID="offline-download"
+        loading={!!downloading()}
+        disabled={!downloading() && !props.o.canDownload()}
+        onPress={props.o.download}
+      >
+        Download Now
+      </UiButton>
+    </ActionItem>
+  );
+}
+
+/** Letting go of everything kept for reading offline, once confirmed. */
+function RemoveDownloadsItem(props: { o: Offline; first?: boolean; phone?: boolean }) {
+  return (
+    <ActionItem
+      title="Remove downloads"
+      note="Articles download again when you open them."
+      first={props.first}
+      phone={props.phone}
+    >
+      <UiButton
+        variant="destructive"
+        size="sm"
+        icon="trash-2"
+        testID="offline-remove"
+        loading={props.o.removing()}
+        disabled={!!downloading() || keptCount() === 0}
+        onPress={() => void props.o.remove()}
+      >
+        Remove…
+      </UiButton>
+    </ActionItem>
   );
 }
 
@@ -1105,38 +1222,28 @@ function PhoneRow(props: {
   label: string;
   first?: boolean;
   value?: string;
-  /** An action: the label in the stamp, the row a button. */
-  action?: boolean;
-  /** A pop-up: the value in the stamp with its arrows, a menu on press. */
+  /** A pop-up: the value with its arrows, a menu on press. */
   popUp?: boolean;
   /** Goes to a page of its own: a chevron. */
   chevron?: boolean;
-  /** Centred, small and faint: the sync's last word. */
-  caption?: boolean;
-  disabled?: boolean;
   testID?: string;
   onPress?: (e?: PressEvent) => void;
 }) {
-  const labelClass = () =>
-    props.disabled ? "text-ink-faint" : props.action ? "text-stamp" : "text-ink";
   const content = () => (
     <>
-      <Text
-        class={props.caption ? "flex-1 text-center text-ink-faint" : `flex-1 ${labelClass()}`}
-        style={{ fontSize: props.caption ? 13 : 17 }}
-      >
+      <Text class="flex-1 text-ink" style={{ fontSize: 17 }}>
         {props.label}
       </Text>
       <If when={props.value !== undefined}>
         <Text
-          class={`shrink truncate ${props.popUp ? "text-stamp" : "text-ink-faint"}`}
+          class={`shrink truncate ${props.popUp ? "text-ink-soft" : "text-ink-faint"}`}
           style={{ fontSize: 17, maxWidth: 230 }}
         >
           {props.value}
         </Text>
       </If>
       <If when={props.popUp}>
-        <Icon name="upDown" size={12} class="tint-stamp" />
+        <Icon name="upDown" size={12} class="tint-ink-soft" />
       </If>
       <If when={props.chevron}>
         <Icon name="chevron" size={13} class="tint-ink-faint" />
@@ -1149,7 +1256,7 @@ function PhoneRow(props: {
     <If
       when={props.onPress}
       else={
-        <View class={cls()} style={{ minHeight: props.caption ? 46 : 53 }}>
+        <View class={cls()} style={{ minHeight: 53 }}>
           {content()}
         </View>
       }
@@ -1158,8 +1265,6 @@ function PhoneRow(props: {
         role="button"
         testID={props.testID}
         accessibilityLabel={props.value ? `${props.label}: ${props.value}` : props.label}
-        accessibilityState={{ disabled: !!props.disabled }}
-        disabled={props.disabled}
         onPress={(e) => props.onPress?.(e)}
         class={`${cls()} active:opacity-60 ${focusRing}`}
         style={{ minHeight: 53 }}
@@ -1237,10 +1342,6 @@ function PhoneSettingsMain(props: { onPage: (p: PhonePage) => void; onSignedOut:
     const o = opts.find((x) => x.value === v);
     return o?.short ?? o?.label ?? "";
   };
-  const synced = () => {
-    const text = lastSyncText(now());
-    return lastSynced() && !syncing() && !offline() && !syncError() ? `Synced ${text}` : text;
-  };
   return (
     <Scroll class="flex-1" contentStyle={{ paddingHorizontal: 16, paddingBottom: 40 }}>
       <View class="gap-6 pt-2">
@@ -1248,29 +1349,14 @@ function PhoneSettingsMain(props: { onPage: (p: PhonePage) => void; onSignedOut:
           <PhoneRow first label="Server" value={login().server.replace(/^https?:\/\//, "")} />
           <PhoneRow label="Token" value={login().token ? `${login().token.slice(0, 9)}…` : ""} />
           <PhoneRow
-            action
+            chevron
             label="Change Server or Token…"
             testID="settings-change-connection"
             onPress={() => props.onPage("connection")}
           />
-          <PhoneRow
-            action
-            label={syncing() ? "Syncing…" : "Sync Now"}
-            testID="settings-sync"
-            disabled={syncing()}
-            onPress={() => void sync()}
-          />
-          <PhoneRow caption label={synced()} />
-          <PhoneRow
-            action
-            label="Sign Out"
-            testID="settings-sign-out"
-            onPress={() =>
-              void signOut().then((out) => {
-                if (out) props.onSignedOut();
-              })
-            }
-          />
+          <ActionItem phone title="Last synced" note={lastSyncText(now())}>
+            <SyncButton />
+          </ActionItem>
         </Section>
         <Section title="Reading">
           <PhoneRow
@@ -1320,28 +1406,14 @@ function PhoneSettingsMain(props: { onPage: (p: PhonePage) => void; onSignedOut:
                   void choose("Keep", o().options(), keepMode(), at(e)).then((v) => v && o().set(v))
                 }
               />
-              <PhoneRow
-                label="Articles kept"
-                value={downloading() ? o().status() : String(keptCount())}
-              />
-              <PhoneRow label="Space used" value={megabytes(o().bytes())} />
-              <PhoneRow
-                action
-                label="Download Now"
-                testID="offline-download"
-                disabled={!o().canDownload()}
-                onPress={o().download}
-              />
-              <PhoneRow
-                action
-                label="Clear Cache"
-                testID="offline-remove"
-                disabled={!!downloading() || keptCount() === 0}
-                onPress={() => void o().remove()}
-              />
+              <DownloadItem phone o={o()} />
+              <RemoveDownloadsItem phone o={o()} />
             </Section>
           )}
         </If>
+        <Section>
+          <SignOutItem first phone onSignedOut={props.onSignedOut} />
+        </Section>
         <Section>
           <PhoneRow first label="Version" value={appInfo().version ?? ""} />
         </Section>

@@ -1745,6 +1745,51 @@ test("signing out warns of changes that haven't reached the server", async () =>
   expect(app.storage().token).toBe("lofu_test");
 });
 
+test("desktop: Settings removes what is kept for offline reading, once confirmed", async () => {
+  // Headless there are no files, and so no Offline tab: these stand in.
+  const files = new Map<string, string>();
+  const named = (prefix: string) => [...files.keys()].filter((n) => n.startsWith(prefix));
+  const app = await open("./App.tsx", {
+    ...desktop,
+    network: readable,
+    modules: {
+      "lofu/native": {
+        "Files.available": () => true,
+        "Files.read": (name: string) => files.get(name) ?? null,
+        "Files.write": (name: string, text: string) => {
+          files.set(name, text);
+          return true;
+        },
+        "Files.remove": (name: string) => files.delete(name),
+        "Files.list": named,
+        "Files.size": (prefix: string) =>
+          named(prefix).reduce((n, f) => n + (files.get(f)?.length ?? 0), 0),
+      },
+    },
+  });
+  // Opening an article keeps it.
+  await app.press("text:Article a");
+  await app.waitFor("text:Some text to read here.");
+  await app.keyboard.press("mod+,");
+  await app.press("id:settings-tab-offline");
+  await app.waitFor("text:/^1 article, /");
+  const answers = ["Cancel", "Remove"];
+  const asked: string[] = [];
+  app.onDialog((d) => {
+    asked.push(d.title ?? "");
+    return answers.shift() ?? null;
+  });
+  await app.press("role:button[Remove…]");
+  await app.waitUntil(() => asked.length === 1);
+  expect(asked[0]).toBe("Remove 1 article from this Mac?");
+  expect(app.shows("text:/^1 article, /")).toBe(true);
+  await app.press("role:button[Remove…]");
+  await app.waitFor("text:No articles yet");
+  // Nothing is left to remove: the button no longer asks.
+  await app.press("id:offline-remove").catch(() => {});
+  expect(asked.length).toBe(2);
+});
+
 test("phone: Settings is a sheet: Sync Now, the sites' own page, and Sign Out", async () => {
   const app = await open("./App.tsx", {
     ...saved,
