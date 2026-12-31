@@ -73,6 +73,9 @@
   },
   "theme": {
     "cssVars": {
+      "theme": {
+        "button-radius": "999px"
+      },
       "light": {
         "paper": "#f3ece0",
         "paper-deep": "#e9e0d0",
@@ -103,7 +106,24 @@
         "on-fill": "#ffffff",
         "action-info": "#0a84ff",
         "action-destructive": "#ff3b30",
-        "action-neutral": "#636366"
+        "action-neutral": "#636366",
+        "background": "var(--paper)",
+        "foreground": "var(--ink)",
+        "primary": "var(--stamp)",
+        "primary-foreground": "var(--on-fill)",
+        "secondary": "var(--field)",
+        "secondary-foreground": "var(--ink)",
+        "muted": "var(--paper-deep)",
+        "muted-foreground": "var(--ink-soft)",
+        "accent": "var(--selected)",
+        "accent-foreground": "var(--ink)",
+        "destructive": "var(--stamp)",
+        "destructive-foreground": "var(--on-fill)",
+        "border": "var(--rule)",
+        "input": "var(--rule-strong)",
+        "ring": "var(--stamp)",
+        "button-outline": "var(--control)",
+        "button-outline-hover": "var(--selected)"
       },
       "dark": {
         "paper": "#1b1915",
@@ -135,7 +155,24 @@
         "on-fill": "#ffffff",
         "action-info": "#0a84ff",
         "action-destructive": "#ff453a",
-        "action-neutral": "#636366"
+        "action-neutral": "#636366",
+        "background": "var(--paper)",
+        "foreground": "var(--ink)",
+        "primary": "var(--stamp)",
+        "primary-foreground": "var(--on-fill)",
+        "secondary": "var(--field)",
+        "secondary-foreground": "var(--ink)",
+        "muted": "var(--paper-deep)",
+        "muted-foreground": "var(--ink-soft)",
+        "accent": "var(--selected)",
+        "accent-foreground": "var(--ink)",
+        "destructive": "var(--stamp)",
+        "destructive-foreground": "var(--on-fill)",
+        "border": "var(--rule)",
+        "input": "var(--rule-strong)",
+        "ring": "var(--stamp)",
+        "button-outline": "var(--control)",
+        "button-outline-hover": "var(--rule-strong)"
       }
     }
   },
@@ -144,6 +181,11 @@
       "version": "^0.12.0",
       "features": ["share"],
       "targets": ["macos", "ios", "android", "linux", "windows"]
+    },
+    "nsh-ui": {
+      "github": "native-shell/nsh-ui",
+      "tag": "v0.3.0",
+      "version": "^0.3.0"
     }
   }
 }

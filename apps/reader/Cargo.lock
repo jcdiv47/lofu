@@ -921,6 +921,7 @@ dependencies = [
  "nsh-extra",
  "nsh-platform-ios",
  "nsh-platform-macos",
+ "nsh-ui",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
@@ -1303,6 +1304,18 @@ dependencies = [
  "windows",
  "windows-core",
  "windows-numerics",
+]
+
+[[package]]
+name = "nsh-ui"
+version = "0.3.0"
+source = "git+https://github.com/native-shell/nsh-ui?rev=56c326dcb66de77c049fb2a1935a2d46cfc6c845#56c326dcb66de77c049fb2a1935a2d46cfc6c845"
+dependencies = [
+ "chrono",
+ "log",
+ "nsh-base",
+ "nsh-core",
+ "serde_json",
 ]
 
 [[package]]
