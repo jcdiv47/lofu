@@ -16,7 +16,7 @@
     "e2e": "LOFU_E2E=1 wxt build && bun e2e/run.ts"
   },
   "dependencies": {
-    "@fontsource/instrument-serif": "^5",
+    "@fontsource/instrument-serif": "^6",
     "@lofu/shared": "workspace:*"
   },
   "devDependencies": {
